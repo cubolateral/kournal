@@ -10,7 +10,7 @@
   import Search from '@lucide/svelte/icons/search';
   import Trash2 from '@lucide/svelte/icons/trash';
   import X from '@lucide/svelte/icons/x';
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { resolve } from '$app/paths';
   import HabitEditor from './HabitEditor.svelte';
   import StatusMark from './StatusMark.svelte';
@@ -52,8 +52,7 @@
   };
   const historyPage = 42;
   const unknownReach = 128;
-  const unknownMinSize = 2;
-  const unknownMaxSize = 16;
+  const unknownMinScale = 2 / 16;
 
   let search = $state('');
   let sortByName = $state(false);
@@ -72,6 +71,7 @@
   let menu = $state<Menu>();
   let menuOpen = $state(false);
   let viewport = $state<HTMLDivElement>();
+  let gridBody = $state<HTMLTableSectionElement>();
   let titleInput = $state<HTMLInputElement>();
   let popover: HTMLDivElement;
   let confirmDelete: HTMLDialogElement;
@@ -82,7 +82,10 @@
   let dragOverId = $state<string>();
   let didDrag = false;
   let suppressClick = false;
-  let pointerFrame = 0;
+  let pointerFrame: number | undefined;
+  let enlargedSquares = new Map<HTMLElement, number>();
+
+  onDestroy(resetUnknown);
 
   const days = $derived(today ? recentDays(today, dayCount) : []);
   const dateHeading = $derived(
@@ -252,31 +255,66 @@
   }
 
   function magnifyUnknown(event: PointerEvent) {
-    if (event.pointerType !== 'mouse' || !viewport) return;
+    if (event.pointerType !== 'mouse') return;
     const { clientX, clientY } = event;
-    cancelAnimationFrame(pointerFrame);
+    if (pointerFrame !== undefined) cancelAnimationFrame(pointerFrame);
     pointerFrame = requestAnimationFrame(() => {
-      for (const square of viewport!.querySelectorAll<HTMLElement>(
-        '.status-square.unknown'
-      )) {
-        const bounds = square.getBoundingClientRect();
-        const dx = bounds.left + bounds.width / 2 - clientX;
-        const dy = bounds.top + bounds.height / 2 - clientY;
-        const distanceSquared = dx * dx + dy * dy;
-        const proximity =
-          Math.max(0, 1 - Math.sqrt(distanceSquared) / unknownReach) ** 3;
-        const size =
-          unknownMinSize + (unknownMaxSize - unknownMinSize) * proximity;
-        square.style.setProperty('--unknown-size', `${size}px`);
+      pointerFrame = undefined;
+      const rows = gridBody?.rows;
+      const firstRecord = rows?.[0]?.cells[1];
+      if (!rows || !firstRecord) return;
+
+      // Fixed-width day columns let us skip the rest of the history.
+      const { left, width } = firstRecord.getBoundingClientRect();
+      const first = Math.max(
+        1,
+        1 + Math.floor((clientX - unknownReach - left) / width)
+      );
+      const last = Math.min(
+        rows[0].cells.length - 1,
+        1 + Math.floor((clientX + unknownReach - left) / width)
+      );
+      const nearby = new Map<HTMLElement, number>();
+      for (const row of rows) {
+        const { top, height } = row.getBoundingClientRect();
+        const dy = top + height / 2 - clientY;
+        if (dy <= -unknownReach) continue;
+        if (dy >= unknownReach) break;
+
+        for (let index = first; index <= last; index++) {
+          const dx = left + (index - 0.5) * width - clientX;
+          const distance = Math.hypot(dx, dy);
+          if (distance >= unknownReach) continue;
+
+          const square = row.cells[index].querySelector<HTMLElement>(
+            '.status-square.unknown'
+          );
+          if (!square) continue;
+          const proximity = (1 - distance / unknownReach) ** 3;
+          nearby.set(
+            square,
+            unknownMinScale + (1 - unknownMinScale) * proximity
+          );
+        }
       }
+
+      for (const square of enlargedSquares.keys()) {
+        if (!nearby.has(square)) square.style.removeProperty('--unknown-scale');
+      }
+      for (const [square, scale] of nearby) {
+        if (scale !== enlargedSquares.get(square))
+          square.style.setProperty('--unknown-scale', String(scale));
+      }
+      enlargedSquares = nearby;
     });
   }
 
   function resetUnknown() {
-    cancelAnimationFrame(pointerFrame);
-    viewport
-      ?.querySelectorAll<HTMLElement>('.status-square.unknown')
-      .forEach((square) => square.style.removeProperty('--unknown-size'));
+    if (pointerFrame !== undefined) cancelAnimationFrame(pointerFrame);
+    pointerFrame = undefined;
+    for (const square of enlargedSquares.keys())
+      square.style.removeProperty('--unknown-scale');
+    enlargedSquares.clear();
   }
 
   function endPan(event: PointerEvent) {
@@ -538,7 +576,7 @@
             {/each}
           </tr>
         </thead>
-        <tbody>
+        <tbody bind:this={gridBody}>
           {#each displayed as habit (habit.id)}
             {@const score = scores.get(habit.id)}
             <tr

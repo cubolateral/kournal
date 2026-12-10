@@ -226,12 +226,11 @@ thead .habit-column {
   height: 100%;
 }
 .status-square.unknown {
-  width: var(--unknown-size, 2px);
-  height: var(--unknown-size, 2px);
+  width: 16px;
+  height: 16px;
   background: var(--unknown);
-  transition:
-    width 80ms ease-out,
-    height 80ms ease-out;
+  transform: scale(var(--unknown-scale, 0.125));
+  transition: transform 80ms ease-out;
 }
 .status-square.done {
   background: var(--done);
