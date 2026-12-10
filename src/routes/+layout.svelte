@@ -231,6 +231,8 @@
   />
 </svelte:head>
 
+<svelte:window oncontextmenu={(event) => event.preventDefault()} />
+
 <header class="bg-page">
   <div class="shell flex min-h-16 items-center justify-between gap-3">
     <span class="text-base font-bold tracking-tight">Kournal</span>

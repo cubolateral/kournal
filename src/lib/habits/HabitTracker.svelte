@@ -3,7 +3,6 @@
   import ArchiveRestore from '@lucide/svelte/icons/archive-arrow-up';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
-  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ListFilter from '@lucide/svelte/icons/list-filter';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Plus from '@lucide/svelte/icons/plus';
@@ -85,7 +84,10 @@
   let titleInput = $state<HTMLInputElement>();
   let popover: HTMLDivElement;
   let confirmDelete: HTMLDialogElement;
-  let menuAnchor: HTMLButtonElement | undefined;
+  let menuAnchor: HTMLElement | undefined;
+  let namePress:
+    { pointerId: number; x: number; y: number; timer: number } | undefined;
+  let heldName: HTMLAnchorElement | undefined;
   let dragStart:
     { x: number; scrollLeft: number; pointerId: number } | undefined;
   let panSamples: { position: number; time: number }[] = [];
@@ -183,6 +185,7 @@
       resize.disconnect();
       resetUnknown();
       stopPanMotion();
+      cancelNamePress();
     };
   });
 
@@ -212,9 +215,16 @@
     }
   }
 
-  async function showMenu(event: MouseEvent, selection: Menu) {
-    const anchor = event.currentTarget as HTMLButtonElement;
-    if (popover.matches(':popover-open') && menuAnchor === anchor) {
+  async function showMenu(
+    anchor: HTMLElement,
+    selection: Menu,
+    point?: { x: number; y: number }
+  ) {
+    if (
+      selection.type === 'filters' &&
+      popover.matches(':popover-open') &&
+      menuAnchor === anchor
+    ) {
       closeMenu();
       return;
     }
@@ -224,14 +234,16 @@
     if (menuAnchor !== anchor || !anchor.isConnected) return;
 
     if (!popover.matches(':popover-open')) popover.showPopover();
-    const position = anchor.getBoundingClientRect();
+    const bounds = anchor.getBoundingClientRect();
     const { offsetWidth, offsetHeight } = popover;
-    popover.style.left = `${Math.max(8, Math.min(position.right - offsetWidth, window.innerWidth - offsetWidth - 8))}px`;
-    popover.style.top = `${
-      position.bottom + offsetHeight + 12 <= window.innerHeight
-        ? position.bottom + 4
-        : Math.max(8, position.top - offsetHeight - 4)
-    }px`;
+    const x = point?.x ?? bounds.right - offsetWidth;
+    const y = point?.y ?? bounds.bottom;
+    const top =
+      y + offsetHeight + 12 <= window.innerHeight
+        ? y + 4
+        : (point?.y ?? bounds.top) - offsetHeight - 4;
+    popover.style.left = `${Math.max(8, Math.min(x, window.innerWidth - offsetWidth - 8))}px`;
+    popover.style.top = `${Math.max(8, top)}px`;
     const firstOption =
       popover.querySelector<HTMLElement>('[aria-pressed="true"]') ??
       popover.querySelector<HTMLElement>('button:not(:disabled), input');
@@ -242,6 +254,37 @@
     if (!popover?.matches(':popover-open')) return;
     popover.hidePopover();
     if (restoreFocus) menuAnchor?.focus({ preventScroll: true });
+  }
+
+  function cancelNamePress(event?: PointerEvent) {
+    if (!namePress || (event && event.pointerId !== namePress.pointerId))
+      return;
+    window.clearTimeout(namePress.timer);
+    namePress = undefined;
+  }
+
+  function startNamePress(
+    event: PointerEvent & { currentTarget: HTMLAnchorElement },
+    habit: Habit
+  ) {
+    startRowDrag(event, habit);
+    if (event.pointerType !== 'touch' || !event.isPrimary) return;
+
+    const { currentTarget: anchor, pointerId, clientX: x, clientY: y } = event;
+    cancelNamePress();
+    namePress = {
+      pointerId,
+      x,
+      y,
+      timer: window.setTimeout(() => {
+        namePress = undefined;
+        rowDrag = undefined;
+        dragOverId = undefined;
+        dragStart = undefined;
+        heldName = anchor;
+        void showMenu(anchor, { type: 'row', habit }, { x, y });
+      }, 500)
+    };
   }
 
   async function editTitle() {
@@ -289,13 +332,7 @@
   }
 
   function startRowDrag(event: PointerEvent, habit: Habit) {
-    if (
-      sortByName ||
-      moving ||
-      event.button !== 0 ||
-      (event.target instanceof Element && event.target.closest('button'))
-    )
-      return;
+    if (sortByName || moving || event.button !== 0) return;
     rowDrag = {
       id: habit.id,
       pointerId: event.pointerId,
@@ -742,6 +779,12 @@
 
 <svelte:window
   onresize={() => closeMenu(false)}
+  onpointerdown={(event) => {
+    if (!(event.target instanceof Node) || popover?.contains(event.target))
+      return;
+    if (menu?.type === 'filters' && menuAnchor?.contains(event.target)) return;
+    closeMenu(false);
+  }}
   onkeydown={(event) => {
     if (event.key === 'Escape' && popover?.matches(':popover-open')) {
       event.preventDefault();
@@ -808,7 +851,7 @@
       class:active={sortByName || showArchived || hideDone}
       aria-label="Filter habits"
       aria-expanded={menuOpen && menu?.type === 'filters'}
-      onclick={(event) => showMenu(event, { type: 'filters' })}
+      onclick={(event) => showMenu(event.currentTarget, { type: 'filters' })}
     >
       <ListFilter size={18} />
     </button>
@@ -848,10 +891,19 @@
       aria-label="Daily habit records"
       tabindex="0"
       onpointerdown={(event) => {
+        if (event.isPrimary) heldName = undefined;
         startPan(event);
         startCellPress(event);
       }}
       onpointermove={(event) => {
+        if (
+          namePress?.pointerId === event.pointerId &&
+          Math.max(
+            Math.abs(event.clientX - namePress.x),
+            Math.abs(event.clientY - namePress.y)
+          ) > 5
+        )
+          cancelNamePress(event);
         pan(event);
         if (event.pointerType === 'mouse') {
           mouse = { x: event.clientX, y: event.clientY };
@@ -860,15 +912,17 @@
       }}
       onpointerleave={resetUnknown}
       onpointerup={(event) => {
+        cancelNamePress(event);
         releaseCellPress(event);
         endPan(event);
       }}
       onpointercancel={(event) => {
+        cancelNamePress(event);
         releaseCellPress(event);
         endPan(event);
       }}
       onclickcapture={(event) => {
-        if (suppressClick && event.detail) {
+        if ((suppressClick || heldName) && event.detail) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -922,47 +976,62 @@
               class:dragging={rowDrag?.active && rowDrag.id === habit.id}
               data-habit-id={habit.id}
             >
-              <th
-                scope="row"
-                aria-colindex="1"
-                class="habit-column"
-                onpointerdown={(event) => startRowDrag(event, habit)}
-              >
-                <div class="flex items-center gap-1 sm:gap-2">
-                  <a
-                    class="habit-name flex min-w-0 grow items-center gap-1.5 py-1"
-                    draggable={false}
-                    href={resolve('/habits') +
-                      '/?' +
-                      new URLSearchParams({ id: habit.id })}
+              <th scope="row" aria-colindex="1" class="habit-column">
+                <a
+                  class="habit-name flex min-h-8 items-center gap-1.5 py-1"
+                  draggable={false}
+                  href={resolve('/habits') +
+                    '/?' +
+                    new URLSearchParams({ id: habit.id })}
+                  aria-expanded={menuOpen &&
+                    menu?.type === 'row' &&
+                    menu.habit.id === habit.id}
+                  aria-keyshortcuts="Shift+F10 ContextMenu"
+                  onpointerdown={(event) => startNamePress(event, habit)}
+                  oncontextmenu={(event) => {
+                    event.preventDefault();
+                    if (
+                      namePress ||
+                      heldName === event.currentTarget ||
+                      (event instanceof PointerEvent &&
+                        event.pointerType === 'touch')
+                    )
+                      return;
+                    const point =
+                      event.clientX || event.clientY
+                        ? { x: event.clientX, y: event.clientY }
+                        : undefined;
+                    void showMenu(
+                      event.currentTarget,
+                      { type: 'row', habit },
+                      point
+                    );
+                  }}
+                  onkeydown={(event) => {
+                    if (
+                      event.key !== 'ContextMenu' &&
+                      !(event.shiftKey && event.key === 'F10')
+                    )
+                      return;
+                    event.preventDefault();
+                    void showMenu(event.currentTarget, { type: 'row', habit });
+                  }}
+                >
+                  <span
+                    class="score-ring grid size-3.5 shrink-0 place-items-center rounded-full"
+                    style:--score={(score ?? 0) * 100 + '%'}
+                    title={score === undefined
+                      ? 'No score yet'
+                      : 'Habit score · ' + percent(score)}
                   >
-                    <span
-                      class="score-ring grid size-3.5 shrink-0 place-items-center rounded-full"
-                      style:--score={(score ?? 0) * 100 + '%'}
-                      title={score === undefined
-                        ? 'No score yet'
-                        : 'Habit score · ' + percent(score)}
-                    >
-                      <span class="sr-only">Score {percent(score)}.</span>
-                    </span>
-                    <span
-                      class="line-clamp-2 text-sm leading-tight font-normal break-words"
-                    >
-                      {habit.name}
-                    </span>
-                  </a>
-                  <button
-                    type="button"
-                    class="icon-button row-options"
-                    aria-label={`Actions for ${habit.name}`}
-                    aria-expanded={menuOpen &&
-                      menu?.type === 'row' &&
-                      menu.habit.id === habit.id}
-                    onclick={(event) => showMenu(event, { type: 'row', habit })}
+                    <span class="sr-only">Score {percent(score)}.</span>
+                  </span>
+                  <span
+                    class="line-clamp-2 text-sm leading-tight font-normal break-words"
                   >
-                    <Ellipsis size={17} />
-                  </button>
-                </div>
+                    {habit.name}
+                  </span>
+                </a>
               </th>
               <td aria-hidden="true"></td>
               {#each days as day, index (day.key)}
@@ -1016,9 +1085,10 @@
   {/if}
 </section>
 
+<!-- Light dismiss would close the menu when the finger that opened it lifts. -->
 <div
   class="popover"
-  popover="auto"
+  popover="manual"
   bind:this={popover}
   ontoggle={(event) => (menuOpen = event.newState === 'open')}
 >

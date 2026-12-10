@@ -185,7 +185,7 @@ col.history-after {
   @apply h-14 text-sm font-normal;
 }
 .habit-column {
-  @apply sticky left-0 z-1 bg-page pr-3 text-left sm:pr-4;
+  @apply sticky left-0 z-1 bg-page text-left;
   width: var(--habit-width);
   min-width: var(--habit-width);
   max-width: var(--habit-width);
@@ -205,12 +205,11 @@ thead .habit-column {
 .day-column.today {
   color: var(--ink);
 }
-.row-options {
-  @apply -mr-1 size-8;
-}
 .habit-name {
+  @apply pr-3 sm:pr-4;
   cursor: grab;
   touch-action: none;
+  -webkit-touch-callout: none;
   user-select: none;
 }
 .habit-row.dragging .habit-name {
