@@ -1,0 +1,302 @@
+<script lang="ts">
+  import LogOut from '@lucide/svelte/icons/log-out';
+  import Moon from '@lucide/svelte/icons/moon';
+  import Sun from '@lucide/svelte/icons/sun';
+  import { onMount } from 'svelte';
+  import type { User } from 'firebase/auth';
+  import { setJournal } from '$lib/habits/journal';
+  import '../app.css';
+
+  let { children } = $props();
+  import {
+    applyHabitChange,
+    dayKey,
+    sampleHabits,
+    type Habit,
+    type HabitChange
+  } from '$lib/habits/model';
+
+  const visualMode = import.meta.env.DEV && import.meta.env.MODE === 'ui';
+  let client: typeof import('$lib/firebase') | undefined = $state();
+  let account = $state.raw<User | null>(null);
+  let habits = $state.raw<Habit[]>([]);
+  let habitTitle = $state('Habits');
+  let today = $state('');
+  let theme = $state<'dark' | 'light'>('dark');
+  let loading = $state(!visualMode);
+  let loadingHabits = $state(false);
+  let authPending = $state(false);
+  let error = $state('');
+
+  onMount(() => {
+    today = dayKey(new Date());
+    if (visualMode) {
+      habits = sampleHabits(today);
+    } else {
+      try {
+        if (localStorage.getItem('kournal-theme') === 'light')
+          setTheme('light');
+      } catch {
+        // The switch still works when browser storage is unavailable.
+      }
+    }
+    const timer = window.setInterval(
+      () => (today = dayKey(new Date())),
+      30_000
+    );
+
+    let active = true;
+    let unsubscribeAuth: (() => void) | undefined;
+
+    if (!visualMode) {
+      import('$lib/firebase')
+        .then((firebase) => {
+          if (!active) return;
+          client = firebase;
+          if (!firebase.auth) {
+            loading = false;
+            return;
+          }
+
+          unsubscribeAuth = firebase.onAuthStateChanged(
+            firebase.auth,
+            (user) => {
+              habits = [];
+              habitTitle = 'Habits';
+              error = '';
+              account = user;
+              loading = false;
+              loadingHabits = Boolean(user);
+            }
+          );
+        })
+        .catch(() => {
+          if (!active) return;
+          error = 'Could not start Google sign-in.';
+          loading = false;
+        });
+    }
+
+    return () => {
+      active = false;
+      unsubscribeAuth?.();
+      window.clearInterval(timer);
+    };
+  });
+
+  $effect(() => {
+    const uid = account?.uid;
+    if (!uid) return;
+
+    let active = true;
+    let unsubscribeHabits: (() => void) | undefined;
+    let unsubscribeTitle: (() => void) | undefined;
+    const fail = () => {
+      if (!active || account?.uid !== uid) return;
+      loadingHabits = true;
+      error = 'Could not load your habits. Reload the page to try again.';
+    };
+
+    import('$lib/habits/firestore')
+      .then(({ watchHabits, watchHabitTitle }) => {
+        if (!active || account?.uid !== uid) return;
+
+        unsubscribeHabits = watchHabits(
+          uid,
+          (entries) => {
+            if (!active || account?.uid !== uid) return;
+            habits = entries;
+            loadingHabits = false;
+          },
+          fail
+        );
+        unsubscribeTitle = watchHabitTitle(
+          uid,
+          (value) => {
+            if (!active || account?.uid !== uid) return;
+            habitTitle = value;
+          },
+          fail
+        );
+      })
+      .catch(fail);
+
+    return () => {
+      active = false;
+      unsubscribeHabits?.();
+      unsubscribeTitle?.();
+    };
+  });
+
+  function setTheme(value: 'dark' | 'light') {
+    theme = value;
+    document.documentElement.dataset.theme = value;
+    if (visualMode) return;
+
+    try {
+      localStorage.setItem('kournal-theme', value);
+    } catch {
+      // The theme still applies to the current page.
+    }
+  }
+
+  async function changeSession() {
+    if (!client?.auth || authPending) return;
+
+    authPending = true;
+    error = '';
+    try {
+      if (account) {
+        await client.signOut(client.auth);
+      } else {
+        await client.signInWithPopup(
+          client.auth,
+          new client.GoogleAuthProvider()
+        );
+      }
+    } catch {
+      error = account
+        ? 'Could not sign out.'
+        : 'Could not sign in with Google.';
+    } finally {
+      authPending = false;
+    }
+  }
+
+  async function changeHabit(change: HabitChange) {
+    error = '';
+    if (visualMode) {
+      habits = applyHabitChange(habits, change);
+      return true;
+    }
+    const uid = account?.uid;
+    if (!uid) return false;
+
+    try {
+      const { writeHabit } = await import('$lib/habits/firestore');
+      if (account?.uid !== uid) return false;
+      await writeHabit(uid, change);
+      return account?.uid === uid;
+    } catch {
+      if (account?.uid === uid)
+        error = 'Could not save your changes. Try again.';
+      return false;
+    }
+  }
+
+  async function renameHabitTitle(value: string) {
+    if (visualMode) {
+      habitTitle = value;
+      return true;
+    }
+    const uid = account?.uid;
+    if (!uid) return false;
+
+    try {
+      const { writeHabitTitle } = await import('$lib/habits/firestore');
+      if (account?.uid !== uid) return false;
+      await writeHabitTitle(uid, value);
+      if (account?.uid !== uid) return false;
+      habitTitle = value;
+      return true;
+    } catch {
+      if (account?.uid === uid)
+        error = 'Could not save your changes. Try again.';
+      return false;
+    }
+  }
+
+  setJournal({
+    get habits() {
+      return habits;
+    },
+    get today() {
+      return today;
+    },
+    get title() {
+      return habitTitle;
+    },
+    changeHabit,
+    renameHabitTitle
+  });
+</script>
+
+<svelte:head>
+  <title>Kournal</title>
+  <meta
+    name="description"
+    content="A personal bullet journal and habit tracker."
+  />
+</svelte:head>
+
+<header class="bg-page">
+  <div class="shell flex min-h-16 items-center justify-between gap-3">
+    <span class="text-base font-bold tracking-tight">Kournal</span>
+
+    <div class="flex items-center gap-2">
+      {#if visualMode}
+        <span class="mr-1 text-xs text-muted">Offline preview</span>
+      {/if}
+      <button
+        type="button"
+        class="icon-button"
+        aria-label={theme === 'dark'
+          ? 'Switch to light theme'
+          : 'Switch to dark theme'}
+        title={theme === 'dark'
+          ? 'Switch to light theme'
+          : 'Switch to dark theme'}
+        onclick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      >
+        {#if theme === 'dark'}<Sun size={18} />{:else}<Moon size={18} />{/if}
+      </button>
+      {#if account}
+        <button
+          type="button"
+          class="icon-button"
+          aria-label="Sign out"
+          title="Sign out"
+          onclick={changeSession}
+          disabled={authPending}
+        >
+          <LogOut size={17} />
+        </button>
+      {/if}
+    </div>
+  </div>
+</header>
+
+<main class="shell pt-9 pb-12 sm:pt-15">
+  {#if error}
+    <p
+      class="mb-4 rounded-lg border border-line bg-panel px-4 py-3 text-sm text-missed"
+      role="alert"
+    >
+      {error}
+    </p>
+  {/if}
+
+  {#if loading || loadingHabits}
+    {#if !error}<p class="text-sm text-muted" role="status">
+        Loading habits…
+      </p>{/if}
+  {:else if visualMode || account}
+    {#key account?.uid}{@render children()}{/key}
+  {:else}
+    <h1 class="text-3xl font-bold tracking-tight">Habits</h1>
+    {#if client?.auth}
+      <button
+        type="button"
+        class="primary-button mt-6"
+        onclick={changeSession}
+        disabled={authPending}
+      >
+        {authPending ? 'Signing in…' : 'Continue with Google'}
+      </button>
+    {:else if !error}
+      <p class="mt-4 text-sm text-muted">
+        Configure Firebase to sign in and sync your habits.
+      </p>
+    {/if}
+  {/if}
+</main>

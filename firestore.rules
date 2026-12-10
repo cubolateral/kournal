@@ -1,0 +1,48 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/settings/{settingsId} {
+      function ownsSettings() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      function validPreferences(data) {
+        return data.keys().hasOnly(['habitTitle'])
+          && data.keys().hasAll(['habitTitle'])
+          && data.habitTitle is string
+          && data.habitTitle.size() >= 1
+          && data.habitTitle.size() <= 40;
+      }
+
+      allow read: if ownsSettings() && settingsId == 'preferences';
+      allow create, update: if ownsSettings() && settingsId == 'preferences'
+        && validPreferences(request.resource.data);
+    }
+
+    match /users/{uid}/habits/{habitId} {
+      function ownsHabit() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      function validHabit(data) {
+        return data.keys().hasAll(['name', 'description', 'frequency', 'times', 'days', 'order', 'archived', 'records'])
+          && data.keys().hasOnly(['name', 'description', 'frequency', 'times', 'days', 'order', 'archived', 'records'])
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+          && data.description is string && data.description.size() <= 600
+          && data.frequency in ['daily', 'alternate', 'weekly', 'twice', 'three', 'five', 'monthly', 'custom']
+          && data.times is int && data.days is int
+          && data.times >= 1 && data.times <= data.days && data.days <= 2147483647
+          && (data.frequency == 'custom' || (data.times == 1 && data.days == 1))
+          && data.order is string && data.order.size() <= 80
+          && data.archived is bool
+          && data.records is map;
+      }
+
+      allow read, delete: if ownsHabit();
+      allow create: if ownsHabit() && validHabit(request.resource.data)
+        && request.resource.data.records.size() == 0;
+      allow update: if ownsHabit() && validHabit(request.resource.data);
+    }
+  }
+}

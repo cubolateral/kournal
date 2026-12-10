@@ -1,0 +1,314 @@
+@import 'tailwindcss';
+
+@font-face {
+  font-family: Hack;
+  src: url('hack-font/build/web/fonts/hack-regular-subset.woff2')
+    format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Hack;
+  src: url('hack-font/build/web/fonts/hack-bold-subset.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@theme inline {
+  --font-sans: Hack, ui-monospace, monospace;
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-muted: var(--muted);
+  --color-ink: var(--ink);
+  --color-done: var(--done);
+  --color-missed: var(--missed);
+  --color-skipped: var(--skipped);
+  --color-unknown: var(--unknown);
+}
+
+:root {
+  color-scheme: dark;
+  --page: #000000;
+  --panel: #000000;
+  --popup: #0a0a0a;
+  --surface: #808080;
+  --line: #808080;
+  --hover: #808080;
+  --muted: #808080;
+  --ink: #fafafa;
+  --unknown: #8a8a8a;
+  --done: #16883f;
+  --missed: #ef4444;
+  --skipped: #facc15;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --page: #ffffff;
+  --panel: #ffffff;
+  --popup: #ffffff;
+  --surface: #808080;
+  --line: #808080;
+  --hover: #808080;
+  --muted: #808080;
+  --ink: #0a0a0a;
+  --unknown: #737373;
+}
+
+body {
+  @apply bg-page font-sans text-ink antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+}
+input,
+textarea,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 2px;
+}
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.42;
+}
+
+.shell {
+  @apply mx-auto w-full px-4 sm:px-8;
+}
+.icon-button {
+  @apply inline-grid size-10 shrink-0 place-items-center text-muted;
+  transition: color 150ms ease;
+}
+.text-button {
+  @apply inline-flex min-h-10 items-center justify-center rounded-md px-3 text-sm text-ink;
+  transition: color 150ms ease;
+}
+.primary-button {
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-ink px-4 text-sm font-bold text-page;
+}
+.icon-button:not(:disabled):hover,
+.icon-button.active,
+.text-button:not(:disabled):hover {
+  color: var(--ink);
+}
+.primary-button:not(:disabled):hover {
+  opacity: 0.85;
+}
+
+.tracker {
+  --habit-width: 15rem;
+  --day-width: 2rem;
+}
+.search-field {
+  @apply flex min-h-10 w-full items-center border-b border-line text-sm;
+}
+.search-field:focus-within {
+  border-color: var(--ink);
+}
+.search-field input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+.viewport {
+  @apply overflow-x-auto select-none;
+  scrollbar-width: none;
+  cursor: grab;
+}
+.viewport::-webkit-scrollbar {
+  display: none;
+}
+.viewport:active {
+  cursor: grabbing;
+}
+.viewport:focus-visible {
+  outline-offset: -2px;
+}
+.tracker table {
+  border-collapse: collapse;
+  border-spacing: 0;
+  table-layout: fixed;
+  width: max-content;
+}
+.tracker th,
+.tracker td {
+  border: 0;
+}
+col.habit-track-column {
+  width: var(--habit-width);
+}
+col.day-track-column {
+  width: var(--day-width);
+}
+.tracker thead th {
+  @apply h-14 text-sm font-normal;
+}
+.habit-column {
+  @apply sticky left-0 z-1 bg-page pr-3 text-left sm:pr-4;
+  width: var(--habit-width);
+  min-width: var(--habit-width);
+  max-width: var(--habit-width);
+}
+.day-column {
+  width: var(--day-width);
+  min-width: var(--day-width);
+  max-width: var(--day-width);
+  padding: 0;
+}
+thead .habit-column {
+  @apply text-xs text-muted;
+}
+.day-column {
+  color: var(--muted);
+}
+.day-column.today {
+  color: var(--ink);
+}
+.row-options {
+  @apply -mr-1 size-8;
+}
+.habit-name {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.habit-row.dragging .habit-name {
+  cursor: grabbing;
+  opacity: 0.7;
+}
+.title-heading {
+  @apply flex min-h-9 items-center gap-2;
+}
+.title-edit-button {
+  width: 2rem;
+  height: 2rem;
+  opacity: 0;
+  transition:
+    color 150ms ease,
+    opacity 150ms ease;
+}
+.title-heading:hover .title-edit-button,
+.title-edit-button:focus-visible {
+  opacity: 1;
+}
+.title-form {
+  min-width: 0;
+}
+.title-input {
+  @apply w-full bg-transparent text-3xl font-normal tracking-tight;
+  border: 0;
+  border-bottom: 1px solid #808080;
+  outline: 0;
+}
+.title-input:focus {
+  border-color: var(--ink);
+}
+.today {
+  color: var(--ink);
+}
+.record-button {
+  @apply grid w-full place-items-center p-0;
+  height: var(--day-width);
+}
+.record-button:focus-visible {
+  outline-offset: -3px;
+}
+.status-square {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.status-square.unknown {
+  width: var(--unknown-size, 2px);
+  height: var(--unknown-size, 2px);
+  background: var(--unknown);
+  transition:
+    width 80ms ease-out,
+    height 80ms ease-out;
+}
+.status-square.done {
+  background: var(--done);
+}
+.status-square.missed {
+  background: var(--missed);
+}
+.status-square.skipped {
+  background: var(--skipped);
+}
+.empty-state {
+  @apply grid min-h-52 place-content-center justify-items-center px-4 text-center text-sm text-muted;
+}
+
+dialog,
+.popover {
+  border: 0;
+  border-radius: 4px;
+  background: var(--popup);
+  color: var(--ink);
+  box-shadow: none;
+}
+dialog {
+  @apply m-auto w-full max-w-[min(28rem,calc(100%-2rem))];
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 56%);
+}
+.dialog-header {
+  @apply flex items-center justify-between gap-3 px-5 py-2;
+}
+.dialog-header h2 {
+  @apply text-base font-bold;
+}
+.dialog-body {
+  @apply p-5;
+}
+.form-field {
+  @apply grid gap-2 text-sm;
+}
+.control {
+  @apply min-h-10 w-full px-0 py-2 text-sm;
+  border: 0;
+  border-bottom: 1px solid #808080;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  transition: border-color 150ms ease;
+}
+.control:focus {
+  border-color: var(--ink);
+  outline: none;
+}
+select.control option {
+  background: var(--popup);
+  color: var(--ink);
+}
+.popover {
+  @apply fixed inset-auto m-0 max-w-[calc(100vw-1rem)] p-1;
+}
+.menu-option {
+  @apply flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm;
+  transition: color 150ms ease;
+}
+.menu-option:hover,
+.menu-option[aria-pressed='true'] {
+  color: var(--ink);
+}
+.menu-option:focus-visible {
+  outline-offset: -2px;
+}
+.menu-option input {
+  accent-color: var(--ink);
+}
+
+@media (max-width: 39.99rem) {
+  .tracker {
+    --habit-width: 9rem;
+  }
+}

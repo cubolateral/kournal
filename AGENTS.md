@@ -1,0 +1,41 @@
+# Kournal — Contributor Guide
+
+Kournal is a personal Bullet Journal for phones and computers. The code is public so anyone can run their own instance. Keep this guide limited to stable rules. The source code is the authority for implementation details.
+
+## Architecture
+
+- Use SvelteKit with Svelte 5, TypeScript, and Tailwind CSS. Generate static pages where possible and deploy the static build to Firebase Hosting.
+- Use Firebase Authentication with Google sign-in and Cloud Firestore to sync journal data across devices. Use the Firebase client SDK directly so the app can run without a separate backend.
+- Keep deployment and normal personal use within the Firebase Spark plan. Avoid services or features that require billing.
+- Keep the file structure shallow. Keep code close to the route or feature that uses it and extract shared code when there is actual reuse.
+
+## Stable contracts
+
+- Each journal belongs to the authenticated Firebase user. Firestore Security Rules must enforce ownership for every journal read and write. Client-side checks are for interface behavior.
+- Clear the previous account's journal state and detach its Firestore listeners when the account changes or signs out.
+- Keep the repository safe to publish. Never commit credentials, private keys, or personal journal data.
+
+## API and style boundaries
+
+- Write interface text, code comments, and repository documentation in English. Use Hack for typography and Lucide for icons.
+- Keep the interface minimal, responsive, and quick to load. Use clear controls and make the main interactions work with touch and keyboard.
+- Preserve Kournal's existing visual identity. Use a black or white page background, Hack typography, compact content, and the existing status colors and filled status squares. Avoid dashboard cards, decorative separators, and hover backgrounds. On hover, change the item's own text, icon, or opacity. Keep data tables compact and horizontally pannable on phones.
+- Keep detail pages aligned with the main page and use available desktop width. Build calendar and chart histories from reusable square cells sized consistently with the habit tracker. Extend history as the user pans through it.
+- Prefer built-in browser and framework features. Add a dependency only when the requested behavior justifies its maintenance cost.
+- Keep implementations direct and the scope limited to requested behavior. Reuse existing conventions and avoid speculative abstractions, extra layers, and unnecessary components.
+- Keep comments concise and use them to explain decisions the code alone cannot convey.
+
+### Code layout and spacing
+
+- Use blank lines to mark meaningful changes in purpose. Keep related declarations and operations together.
+- Group test setup, the behavior being exercised, and assertions into distinct blocks. Keep assertions about the same outcome together.
+
+## Validation
+
+After making changes, run `npm run format` to format the code and documentation. Run the project's type checks and static build for code changes. When changing authentication or Firestore rules, verify that signed-out users and other accounts cannot access a user's journal. Update setup or deployment documentation when the corresponding steps change.
+
+## Solo maintenance
+
+- Write for the person who will debug and maintain the project without Codex. Favor code they can understand and change locally.
+- Keep changes and tests proportional to the behavior. Prefer focused regression coverage for a real failure.
+- Fix the underlying cause before adding special cases. Judge each solution by its ongoing maintenance cost.
