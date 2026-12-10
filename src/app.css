@@ -1,5 +1,17 @@
 @import 'tailwindcss';
 
+@property --ripple-white {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --press-scale {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
 @font-face {
   font-family: Hack;
   src: url('hack-font/build/web/fonts/hack-regular-subset.woff2')
@@ -242,26 +254,36 @@ thead .habit-column {
 .record-button:focus-visible {
   outline-offset: -3px;
 }
-.record-button::before {
-  content: '';
+.record-square {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
 }
-.record-button.unknown::before {
+.record-square::after {
+  position: absolute;
+  inset: 0;
+  background: white;
+  content: '';
+  opacity: var(--ripple-white, 0);
+  pointer-events: none;
+}
+.record-button.unknown .record-square {
   width: 16px;
   height: 16px;
   background: var(--unknown);
-  transform: scale(var(--unknown-scale, 0.125));
-  transition: transform 80ms ease-out;
+  transform: scale(calc(var(--record-scale, 0.125) * var(--press-scale, 1)));
 }
-.record-button.done::before {
+.record-button:not(.unknown) .record-square {
+  transform: scale(var(--press-scale, 1));
+}
+.record-button.done .record-square {
   background: var(--done);
 }
-.record-button.missed::before {
+.record-button.missed .record-square {
   background: var(--missed);
 }
-.record-button.skipped::before {
+.record-button.skipped .record-square {
   background: var(--skipped);
 }
 .empty-state {

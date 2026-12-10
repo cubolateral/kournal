@@ -53,6 +53,14 @@
   const columnBuffer = 8;
   const unknownReach = 128;
   const unknownMinScale = 2 / 16;
+  const glowRange = unknownReach * 2;
+  const rippleIntervalSeconds = 0.1;
+  const glowDuration = 500;
+  const glowMax = 0.5;
+  const glowRiseDuration = 100;
+  const selectedPressScale = 0.5;
+  const selectedPressDuration = 250;
+  const selectedReleaseDuration = 500;
 
   let search = $state('');
   let sortByName = $state(false);
@@ -96,6 +104,15 @@
   let overpulling = $state(false);
   let overpullTimer: number | undefined;
   let enlargedSquares = new Map<HTMLElement, number>();
+  let pressedSquare:
+    | { element: HTMLElement; pointerId: number; x: number; y: number }
+    | undefined;
+  const selectedAnimations = new Map<HTMLElement, Animation>();
+  const cellGlows = new Map<
+    HTMLElement,
+    { pulses: number[]; brightness: number }
+  >();
+  let glowFrame: number | undefined;
 
   const days = $derived(
     today ? recentDays(today, columnEnd - columnStart, columnStart) : []
@@ -427,11 +444,8 @@
           if (distanceSquared >= radiusSquared) continue;
 
           const button = rows[i].cells[index + 2]?.firstElementChild;
-          if (
-            !(button instanceof HTMLElement) ||
-            !button.classList.contains('unknown')
-          )
-            continue;
+          if (!(button instanceof HTMLElement)) continue;
+          if (!button.classList.contains('unknown')) continue;
 
           const proximity =
             (1 - Math.sqrt(distanceSquared) / unknownReach) ** 3;
@@ -443,11 +457,11 @@
       }
 
       for (const button of enlargedSquares.keys()) {
-        if (!nearby.has(button)) button.style.removeProperty('--unknown-scale');
+        if (!nearby.has(button)) button.style.removeProperty('--record-scale');
       }
       for (const [button, scale] of nearby) {
         if (scale !== enlargedSquares.get(button))
-          button.style.setProperty('--unknown-scale', String(scale));
+          button.style.setProperty('--record-scale', String(scale));
       }
       enlargedSquares = nearby;
     });
@@ -458,8 +472,151 @@
     if (pointerFrame !== undefined) cancelAnimationFrame(pointerFrame);
     pointerFrame = undefined;
     for (const square of enlargedSquares.keys())
-      square.style.removeProperty('--unknown-scale');
+      square.style.removeProperty('--record-scale');
     enlargedSquares.clear();
+  }
+
+  function scheduleGlow(element: HTMLElement, delay: number) {
+    const glow = cellGlows.get(element) ?? { pulses: [], brightness: 0 };
+    glow.pulses.push(performance.now() + delay);
+    cellGlows.set(element, glow);
+    if (glowFrame === undefined) glowFrame = requestAnimationFrame(updateGlows);
+  }
+
+  function updateGlows(time: number) {
+    let active = false;
+    for (const [element, glow] of cellGlows) {
+      let brightness = 0;
+      glow.pulses = glow.pulses.filter((start) => {
+        const age = time - start;
+        if (age < 0) {
+          active = true;
+          return true;
+        }
+        if (age >= glowDuration) return false;
+
+        active = true;
+        const progress =
+          age < glowRiseDuration
+            ? age / glowRiseDuration
+            : 1 - (age - glowRiseDuration) / (glowDuration - glowRiseDuration);
+        const eased = progress * progress * (3 - 2 * progress);
+        brightness += glowMax * eased;
+        return true;
+      });
+      brightness = Math.min(glowMax, brightness);
+      if (brightness !== glow.brightness) {
+        glow.brightness = brightness;
+        if (brightness)
+          element.style.setProperty('--ripple-white', String(brightness));
+        else element.style.removeProperty('--ripple-white');
+      }
+      if (glow.pulses.length) active = true;
+      else if (!brightness) cellGlows.delete(element);
+    }
+
+    if (active) glowFrame = requestAnimationFrame(updateGlows);
+    else glowFrame = undefined;
+  }
+
+  function startCellPress(event: PointerEvent) {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (!(event.target instanceof Element)) return;
+    const square = event.target
+      .closest<HTMLButtonElement>('.record-button')
+      ?.querySelector<HTMLElement>('.record-square');
+    if (!square) return;
+    const currentScale =
+      Number(getComputedStyle(square).getPropertyValue('--press-scale')) || 1;
+    pressedSquare = {
+      element: square,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY
+    };
+    selectedAnimations.get(square)?.cancel();
+    const animation = square.animate(
+      [
+        { '--press-scale': currentScale, offset: 0 },
+        { '--press-scale': selectedPressScale, offset: 1 }
+      ],
+      {
+        duration: selectedPressDuration,
+        easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        fill: 'forwards'
+      }
+    );
+    selectedAnimations.set(square, animation);
+    animation.onfinish = () => {
+      square.style.setProperty('--press-scale', String(selectedPressScale));
+      selectedAnimations.delete(square);
+      animation.cancel();
+    };
+  }
+
+  function releaseCellPress(event: PointerEvent) {
+    if (pressedSquare?.pointerId !== event.pointerId) return;
+    const pressed = pressedSquare;
+    pressedSquare = undefined;
+    const currentScale =
+      Number(
+        getComputedStyle(pressed.element).getPropertyValue('--press-scale')
+      ) || selectedPressScale;
+    selectedAnimations.get(pressed.element)?.cancel();
+    const frames: Keyframe[] = [];
+    const damping = 9;
+    const frequency = 15;
+    const dampedFrequency = frequency * Math.sqrt(1 - 0.45 ** 2);
+    for (let step = 0; step <= 24; step++) {
+      const progress = step / 24;
+      const time = (selectedReleaseDuration * progress) / 1000;
+      const response =
+        Math.exp(-damping * time) * Math.cos(dampedFrequency * time);
+      frames.push({
+        '--press-scale': String(1 + (currentScale - 1) * response),
+        offset: progress
+      });
+    }
+    const returnAnimation = pressed.element.animate(frames, {
+      duration: selectedReleaseDuration,
+      easing: 'linear',
+      fill: 'both'
+    });
+    selectedAnimations.set(pressed.element, returnAnimation);
+    returnAnimation.onfinish = () => {
+      pressed.element.style.removeProperty('--press-scale');
+      selectedAnimations.delete(pressed.element);
+      returnAnimation.cancel();
+    };
+    if (
+      event.type !== 'pointerup' ||
+      Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 5
+    )
+      return;
+
+    const source = pressed.element;
+    const bounds = source.getBoundingClientRect();
+    const sourceX = bounds.left + bounds.width / 2;
+    const sourceY = bounds.top + bounds.height / 2;
+    scheduleGlow(source, 0);
+
+    for (const row of gridBody?.rows ?? []) {
+      const rowBounds = row.getBoundingClientRect();
+      const dy = rowBounds.top + rowBounds.height / 2 - sourceY;
+      if (Math.abs(dy) >= glowRange) continue;
+      for (const cell of row.cells) {
+        const square = cell.querySelector<HTMLElement>(
+          '.record-button .record-square'
+        );
+        if (!square || square === source) continue;
+        const squareBounds = square.getBoundingClientRect();
+        const dx = squareBounds.left + squareBounds.width / 2 - sourceX;
+        const distance = Math.hypot(dx, dy);
+        if (distance >= glowRange) continue;
+        const ring = Math.ceil(distance / (dayWidth || 32));
+        scheduleGlow(square, ring * rippleIntervalSeconds * 1000);
+      }
+    }
   }
 
   function endPan(event: PointerEvent) {
@@ -690,7 +847,10 @@
       role="region"
       aria-label="Daily habit records"
       tabindex="0"
-      onpointerdown={startPan}
+      onpointerdown={(event) => {
+        startPan(event);
+        startCellPress(event);
+      }}
       onpointermove={(event) => {
         pan(event);
         if (event.pointerType === 'mouse') {
@@ -699,8 +859,14 @@
         }
       }}
       onpointerleave={resetUnknown}
-      onpointerup={endPan}
-      onpointercancel={endPan}
+      onpointerup={(event) => {
+        releaseCellPress(event);
+        endPan(event);
+      }}
+      onpointercancel={(event) => {
+        releaseCellPress(event);
+        endPan(event);
+      }}
       onclickcapture={(event) => {
         if (suppressClick && event.detail) {
           event.preventDefault();
@@ -810,7 +976,9 @@
                     class={`record-button ${status}`}
                     aria-label={`${habit.name}, ${day.label}: ${statuses[status]}`}
                     onclick={() => cycleStatus(habit, day)}
-                  ></button>
+                  >
+                    <span class="record-square"></span>
+                  </button>
                 </td>
               {/each}
               <td aria-hidden="true"></td>
