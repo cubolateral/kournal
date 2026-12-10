@@ -43,7 +43,7 @@ npm run tauri build
 The installer for your platform is generated under `src-tauri/target/release/bundle/`. On desktop, Google sign-in opens in your system browser. Return to Kournal when the browser prompts you. For a desktop preview with sample data and no Firebase setup, run:
 
 ```sh
-npm run tauri dev -- --config '{"build":{"beforeDevCommand":"npm run dev:ui -- --host 127.0.0.1 --strictPort"}}'
+npm run dev:ui:tauri
 ```
 
 ## Firebase

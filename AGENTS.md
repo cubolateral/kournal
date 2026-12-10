@@ -37,6 +37,8 @@ After making changes, run `npm run format` to format the code and documentation.
 
 ## Solo maintenance
 
+- The repository owner creates commits. Leave changes uncommitted.
+- Suggest an English Conventional Commit message for the changes in every final response that reports edits.
 - Write for the person who will debug and maintain the project without Codex. Favor code they can understand and change locally.
 - Keep changes and tests proportional to the behavior. Prefer focused regression coverage for a real failure.
 - Fix the underlying cause before adding special cases. Judge each solution by its ongoing maintenance cost.
