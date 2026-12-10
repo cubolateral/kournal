@@ -1,0 +1,23 @@
+[package]
+name = "kournal"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[build-dependencies]
+dotenvy = "0.15"
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.22"
+getrandom = "0.4"
+open = "5"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+tauri = { version = "2", features = [] }
+tiny_http = "0.12"
+ureq = { version = "3", features = ["json"] }
+url = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

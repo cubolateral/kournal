@@ -4,7 +4,8 @@ Kournal is a personal Bullet Journal for phones and computers. The code is publi
 
 ## Architecture
 
-- Use SvelteKit with Svelte 5, TypeScript, and Tailwind CSS. Generate static pages where possible and deploy the static build to Firebase Hosting.
+- Use SvelteKit with Svelte 5, TypeScript, and Tailwind CSS. Share the static frontend between Tauri desktop builds and Firebase Hosting.
+- Keep native code in `src-tauri/`. Use the system browser for Google sign-in on desktop and keep journal access in the Firebase client.
 - Use Firebase Authentication with Google sign-in and Cloud Firestore to sync journal data across devices. Use the Firebase client SDK directly so the app can run without a separate backend.
 - Keep deployment and normal personal use within the Firebase Spark plan. Avoid services or features that require billing.
 - Keep the file structure shallow. Keep code close to the route or feature that uses it and extract shared code when there is actual reuse.
@@ -32,7 +33,7 @@ Kournal is a personal Bullet Journal for phones and computers. The code is publi
 
 ## Validation
 
-After making changes, run `npm run format` to format the code and documentation. Run the project's type checks and static build for code changes. When changing authentication or Firestore rules, verify that signed-out users and other accounts cannot access a user's journal. Update setup or deployment documentation when the corresponding steps change.
+After making changes, run `npm run format` to format the code and documentation. Run the project's type checks and static build for code changes. Check the native build when changing Tauri code or configuration. When changing authentication or Firestore rules, verify that signed-out users and other accounts cannot access a user's journal. Update setup or deployment documentation when the corresponding steps change.
 
 ## Solo maintenance
 

@@ -6,14 +6,16 @@
   "scripts": {
     "dev": "vite dev",
     "dev:ui": "vite dev --mode ui",
+    "tauri": "tauri",
     "build": "vite build",
-    "format": "prettier --write \"src/**/*\" \"tests/**/*\" \"*.{js,json,md,ts}\" \".prettierrc.json\"",
+    "format": "prettier --write \"src/**/*\" \"tests/**/*\" \"firebase/*.json\" \"src-tauri/{tauri.conf.json,capabilities/*.json}\" \"*.{js,json,md,ts}\" \".prettierrc.json\"",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
     "@lucide/svelte": "^1.89.0",
+    "@tauri-apps/api": "^2.13.0",
     "firebase": "^12.0.0",
     "hack-font": "^3.3.0"
   },
@@ -22,6 +24,7 @@
     "@sveltejs/kit": "^2.49.0",
     "@sveltejs/vite-plugin-svelte": "^6.0.0",
     "@tailwindcss/vite": "^4.1.0",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^22.0.0",
     "prettier": "^3.10.2",
     "prettier-plugin-svelte": "^4.2.0",

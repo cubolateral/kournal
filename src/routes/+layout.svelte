@@ -25,6 +25,7 @@
   let theme = $state<'dark' | 'light'>('dark');
   let loading = $state(!visualMode);
   let loadingHabits = $state(false);
+  let googleConfigured = $state(false);
   let authPending = $state(false);
   let error = $state('');
 
@@ -50,7 +51,7 @@
 
     if (!visualMode) {
       import('$lib/firebase')
-        .then((firebase) => {
+        .then(async (firebase) => {
           if (!active) return;
           client = firebase;
           if (!firebase.auth) {
@@ -58,6 +59,8 @@
             return;
           }
 
+          googleConfigured = await firebase.googleSignInConfigured();
+          if (!active) return;
           unsubscribeAuth = firebase.onAuthStateChanged(
             firebase.auth,
             (user) => {
@@ -149,15 +152,14 @@
       if (account) {
         await client.signOut(client.auth);
       } else {
-        await client.signInWithPopup(
-          client.auth,
-          new client.GoogleAuthProvider()
-        );
+        await client.signInWithGoogle(client.auth);
       }
-    } catch {
+    } catch (cause) {
       error = account
         ? 'Could not sign out.'
-        : 'Could not sign in with Google.';
+        : typeof cause === 'string'
+          ? cause
+          : 'Could not sign in with Google.';
     } finally {
       authPending = false;
     }
@@ -284,7 +286,7 @@
     {#key account?.uid}{@render children()}{/key}
   {:else}
     <h1 class="text-3xl font-bold tracking-tight">Habits</h1>
-    {#if client?.auth}
+    {#if client?.auth && googleConfigured}
       <button
         type="button"
         class="primary-button mt-6"
@@ -295,7 +297,9 @@
       </button>
     {:else if !error}
       <p class="mt-4 text-sm text-muted">
-        Configure Firebase to sign in and sync your habits.
+        {client?.auth
+          ? 'Configure Google desktop sign-in to sync your habits.'
+          : 'Configure Firebase to sign in and sync your habits.'}
       </p>
     {/if}
   {/if}
