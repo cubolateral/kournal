@@ -61,8 +61,9 @@ export function dayKey(date: Date) {
 const weekday = new Intl.DateTimeFormat('en', { weekday: 'short' });
 const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full' });
 
-export function recentDays(today: string, count: number) {
+export function recentDays(today: string, count: number, offset = 0) {
   const date = new Date(`${today}T12:00:00`);
+  date.setDate(date.getDate() - offset);
   return Array.from({ length: count }, () => {
     const day = {
       key: dayKey(date),

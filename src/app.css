@@ -121,6 +121,8 @@ button:disabled {
   @apply overflow-x-auto select-none;
   scrollbar-width: none;
   cursor: grab;
+  overscroll-behavior-x: none;
+  scroll-padding-inline-start: var(--habit-width);
 }
 .viewport::-webkit-scrollbar {
   display: none;
@@ -131,11 +133,25 @@ button:disabled {
 .viewport:focus-visible {
   outline-offset: -2px;
 }
+.viewport.overpulling table {
+  transform: translate3d(var(--pan-overpull), 0, 0);
+}
+.viewport.overpulling .habit-column {
+  transform: translate3d(calc(-1 * var(--pan-overpull)), 0, 0);
+}
+.viewport.returning-overpull table {
+  transform: translate3d(var(--pan-overpull), 0, 0);
+  transition: transform 180ms ease-out;
+}
+.viewport.returning-overpull .habit-column {
+  transform: translate3d(calc(-1 * var(--pan-overpull)), 0, 0);
+  transition: transform 180ms ease-out;
+}
 .tracker table {
   border-collapse: collapse;
   border-spacing: 0;
   table-layout: fixed;
-  width: max-content;
+  width: calc(var(--habit-width) + var(--history-days) * var(--day-width));
 }
 .tracker th,
 .tracker td {
@@ -146,6 +162,12 @@ col.habit-track-column {
 }
 col.day-track-column {
   width: var(--day-width);
+}
+col.history-before {
+  width: calc(var(--days-before) * var(--day-width));
+}
+col.history-after {
+  width: calc(var(--days-after) * var(--day-width));
 }
 .tracker thead th {
   @apply h-14 text-sm font-normal;
@@ -220,25 +242,26 @@ thead .habit-column {
 .record-button:focus-visible {
   outline-offset: -3px;
 }
-.status-square {
+.record-button::before {
+  content: '';
   display: block;
   width: 100%;
   height: 100%;
 }
-.status-square.unknown {
+.record-button.unknown::before {
   width: 16px;
   height: 16px;
   background: var(--unknown);
   transform: scale(var(--unknown-scale, 0.125));
   transition: transform 80ms ease-out;
 }
-.status-square.done {
+.record-button.done::before {
   background: var(--done);
 }
-.status-square.missed {
+.record-button.missed::before {
   background: var(--missed);
 }
-.status-square.skipped {
+.record-button.skipped::before {
   background: var(--skipped);
 }
 .empty-state {

@@ -10,10 +10,9 @@
   import Search from '@lucide/svelte/icons/search';
   import Trash2 from '@lucide/svelte/icons/trash';
   import X from '@lucide/svelte/icons/x';
-  import { onDestroy, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import HabitEditor from './HabitEditor.svelte';
-  import StatusMark from './StatusMark.svelte';
   import { habitStatistics, percent } from './stats/statistics';
   import {
     nextStatus,
@@ -51,6 +50,7 @@
     active: boolean;
   };
   const historyPage = 42;
+  const columnBuffer = 8;
   const unknownReach = 128;
   const unknownMinScale = 2 / 16;
 
@@ -63,6 +63,8 @@
   let editingTitle = $state(false);
   let titleSaving = $state(false);
   let dayCount = $state(historyPage);
+  let columnStart = $state(0);
+  let columnEnd = $state(16);
   let editor = $state<{ habit: Habit | null }>();
   let deleting = $state<Habit>();
   let deleteBusy = $state(false);
@@ -78,16 +80,26 @@
   let menuAnchor: HTMLButtonElement | undefined;
   let dragStart:
     { x: number; scrollLeft: number; pointerId: number } | undefined;
+  let panSamples: { position: number; time: number }[] = [];
+  let panPosition = 0;
   let rowDrag = $state<RowDrag>();
   let dragOverId = $state<string>();
   let didDrag = false;
   let suppressClick = false;
   let pointerFrame: number | undefined;
+  let mouse: { x: number; y: number } | undefined;
+  let rowCenters: number[] | undefined;
+  let dayWidth = 0;
+  let habitWidth = 0;
+  let visibleWidth = 0;
+  let panFrame: number | undefined;
+  let overpulling = $state(false);
+  let overpullTimer: number | undefined;
   let enlargedSquares = new Map<HTMLElement, number>();
 
-  onDestroy(resetUnknown);
-
-  const days = $derived(today ? recentDays(today, dayCount) : []);
+  const days = $derived(
+    today ? recentDays(today, columnEnd - columnStart, columnStart) : []
+  );
   const dateHeading = $derived(
     today
       ? new Intl.DateTimeFormat('en', { dateStyle: 'full' }).format(
@@ -114,11 +126,15 @@
           a.id.localeCompare(b.id)
       )
   );
-  const scores = $derived(
-    new Map(
-      habits.map((habit) => [habit.id, habitStatistics(habit, today).score])
-    )
-  );
+  const scoreFor = $derived.by(() => {
+    const date = today;
+    const scores = new WeakMap<Habit, number | undefined>();
+    return (habit: Habit) => {
+      if (!scores.has(habit))
+        scores.set(habit, habitStatistics(habit, date).score);
+      return scores.get(habit);
+    };
+  });
   const displayed = $derived.by(() => {
     const drag = rowDrag;
     if (!drag?.active || !dragOverId) return visible;
@@ -129,6 +145,55 @@
     rows.splice(to, 0, rows.splice(from, 1)[0]);
     return rows;
   });
+
+  $effect(() => {
+    if (!viewport || !gridBody) return;
+    const node = viewport;
+    const body = gridBody;
+    const resize = new ResizeObserver(() => {
+      const header = node.querySelector<HTMLTableRowElement>('thead tr');
+      dayWidth = header?.cells[2]?.getBoundingClientRect().width ?? 0;
+      habitWidth = header?.cells[0]?.offsetWidth ?? 0;
+      visibleWidth = Math.max(0, node.clientWidth - habitWidth);
+      rowCenters = undefined;
+      updateColumns(node.scrollLeft);
+      queueMagnification();
+    });
+    resize.observe(node);
+    resize.observe(body);
+
+    return () => {
+      resize.disconnect();
+      resetUnknown();
+      stopPanMotion();
+    };
+  });
+
+  $effect(() => {
+    // Row order and cell status can change without resizing the table.
+    if (displayed.length && days.length) {
+      rowCenters = undefined;
+      queueMagnification();
+    }
+  });
+
+  function updateColumns(scrollLeft: number) {
+    if (!dayWidth) return;
+    const first = Math.floor(Math.max(0, scrollLeft) / dayWidth);
+    const last = Math.ceil((Math.max(0, scrollLeft) + visibleWidth) / dayWidth);
+    if (last + columnBuffer >= dayCount)
+      dayCount = Math.max(dayCount + historyPage, last + 2 * columnBuffer);
+
+    if (
+      (first - columnStart < columnBuffer / 2 && columnStart > 0) ||
+      last + columnBuffer / 2 >= columnEnd ||
+      first - columnStart > 2 * columnBuffer ||
+      columnEnd - last > 2 * columnBuffer
+    ) {
+      columnStart = Math.max(0, first - columnBuffer);
+      columnEnd = Math.min(dayCount, last + columnBuffer);
+    }
+  }
 
   async function showMenu(event: MouseEvent, selection: Menu) {
     const anchor = event.currentTarget as HTMLButtonElement;
@@ -191,11 +256,18 @@
         ))
     )
       return;
+    if (overpullTimer !== undefined) window.clearTimeout(overpullTimer);
+    overpullTimer = undefined;
+    viewport.classList.remove('returning-overpull');
+    const wasAnimating = panFrame !== undefined;
+    stopPanMotion();
+    panPosition = wasAnimating ? panPosition : viewport.scrollLeft;
     dragStart = {
       x: event.clientX,
-      scrollLeft: viewport.scrollLeft,
+      scrollLeft: panPosition,
       pointerId: event.pointerId
     };
+    panSamples = [{ position: panPosition, time: event.timeStamp }];
     didDrag = false;
   }
 
@@ -251,65 +323,138 @@
       didDrag = true;
       viewport.setPointerCapture(event.pointerId);
     }
-    if (didDrag) viewport.scrollLeft = dragStart.scrollLeft - distance;
+    if (!didDrag) return;
+
+    const position = dragStart.scrollLeft - distance;
+    setPanPosition(position);
+    panSamples.push({ position, time: event.timeStamp });
+    while (panSamples.length > 2 && event.timeStamp - panSamples[0].time > 100)
+      panSamples.shift();
   }
 
-  function magnifyUnknown(event: PointerEvent) {
-    if (event.pointerType !== 'mouse') return;
-    const { clientX, clientY } = event;
-    if (pointerFrame !== undefined) cancelAnimationFrame(pointerFrame);
+  function setPanPosition(position: number) {
+    if (!viewport) return;
+    panPosition = position;
+    viewport.scrollLeft = Math.max(0, position);
+    const overpull = position < 0 ? Math.min(64, -position * 0.55) : 0;
+    if (overpull) {
+      if (overpullTimer !== undefined) window.clearTimeout(overpullTimer);
+      overpullTimer = undefined;
+      viewport.classList.remove('returning-overpull');
+      viewport.style.setProperty('--pan-overpull', `${overpull}px`);
+      overpulling = true;
+    } else if (overpulling) {
+      overpulling = false;
+      viewport.classList.add('returning-overpull');
+      viewport.style.setProperty('--pan-overpull', '0px');
+      overpullTimer = window.setTimeout(() => {
+        viewport?.classList.remove('returning-overpull');
+        viewport?.style.removeProperty('--pan-overpull');
+        overpullTimer = undefined;
+      }, 180);
+    }
+    queueMagnification();
+  }
+
+  function stopPanMotion() {
+    if (panFrame !== undefined) cancelAnimationFrame(panFrame);
+    panFrame = undefined;
+  }
+
+  function animatePan(velocity: number) {
+    stopPanMotion();
+    if (panPosition < 0) setPanPosition(0);
+    if (panPosition === 0 && velocity < 0) return;
+    let previousTime = performance.now();
+
+    function frame(time: number) {
+      const elapsed = Math.min(time - previousTime, 32);
+      previousTime = time;
+      velocity *= Math.exp(-elapsed / 325);
+      const position = panPosition + velocity * elapsed;
+      if (position < 0) {
+        setPanPosition(0);
+        stopPanMotion();
+        return;
+      }
+      setPanPosition(position);
+
+      if (Math.abs(velocity) < 0.005 && panPosition >= 0) {
+        stopPanMotion();
+        return;
+      }
+      panFrame = requestAnimationFrame(frame);
+    }
+
+    if (Math.abs(velocity) >= 0.005 || panPosition < 0)
+      panFrame = requestAnimationFrame(frame);
+  }
+
+  function queueMagnification() {
+    if (!mouse || pointerFrame !== undefined) return;
     pointerFrame = requestAnimationFrame(() => {
       pointerFrame = undefined;
-      const rows = gridBody?.rows;
-      const firstRecord = rows?.[0]?.cells[1];
-      if (!rows || !firstRecord) return;
+      if (!gridBody || !mouse || !dayWidth) return;
 
-      // Fixed-width day columns let us skip the rest of the history.
-      const { left, width } = firstRecord.getBoundingClientRect();
+      const rows = gridBody.rows;
+      const { left, top } = gridBody.getBoundingClientRect();
+      const firstDayLeft = left + habitWidth + columnStart * dayWidth;
+      const { x, y } = mouse;
       const first = Math.max(
-        1,
-        1 + Math.floor((clientX - unknownReach - left) / width)
+        0,
+        Math.floor((x - unknownReach - firstDayLeft) / dayWidth)
       );
       const last = Math.min(
-        rows[0].cells.length - 1,
-        1 + Math.floor((clientX + unknownReach - left) / width)
+        days.length - 1,
+        Math.floor((x + unknownReach - firstDayLeft) / dayWidth)
       );
+      const radiusSquared = unknownReach ** 2;
+
+      rowCenters ??= Array.from(rows, (row) => {
+        const bounds = row.getBoundingClientRect();
+        return bounds.top - top + bounds.height / 2;
+      });
+
       const nearby = new Map<HTMLElement, number>();
-      for (const row of rows) {
-        const { top, height } = row.getBoundingClientRect();
-        const dy = top + height / 2 - clientY;
+      for (let i = 0; i < rowCenters.length; i++) {
+        const dy = top + rowCenters[i] - y;
         if (dy <= -unknownReach) continue;
         if (dy >= unknownReach) break;
 
         for (let index = first; index <= last; index++) {
-          const dx = left + (index - 0.5) * width - clientX;
-          const distance = Math.hypot(dx, dy);
-          if (distance >= unknownReach) continue;
+          const dx = firstDayLeft + (index + 0.5) * dayWidth - x;
+          const distanceSquared = dx * dx + dy * dy;
+          if (distanceSquared >= radiusSquared) continue;
 
-          const square = row.cells[index].querySelector<HTMLElement>(
-            '.status-square.unknown'
-          );
-          if (!square) continue;
-          const proximity = (1 - distance / unknownReach) ** 3;
+          const button = rows[i].cells[index + 2]?.firstElementChild;
+          if (
+            !(button instanceof HTMLElement) ||
+            !button.classList.contains('unknown')
+          )
+            continue;
+
+          const proximity =
+            (1 - Math.sqrt(distanceSquared) / unknownReach) ** 3;
           nearby.set(
-            square,
+            button,
             unknownMinScale + (1 - unknownMinScale) * proximity
           );
         }
       }
 
-      for (const square of enlargedSquares.keys()) {
-        if (!nearby.has(square)) square.style.removeProperty('--unknown-scale');
+      for (const button of enlargedSquares.keys()) {
+        if (!nearby.has(button)) button.style.removeProperty('--unknown-scale');
       }
-      for (const [square, scale] of nearby) {
-        if (scale !== enlargedSquares.get(square))
-          square.style.setProperty('--unknown-scale', String(scale));
+      for (const [button, scale] of nearby) {
+        if (scale !== enlargedSquares.get(button))
+          button.style.setProperty('--unknown-scale', String(scale));
       }
       enlargedSquares = nearby;
     });
   }
 
   function resetUnknown() {
+    mouse = undefined;
     if (pointerFrame !== undefined) cancelAnimationFrame(pointerFrame);
     pointerFrame = undefined;
     for (const square of enlargedSquares.keys())
@@ -335,7 +480,21 @@
         void reorderRows(drag, targetId);
     }
     suppressClick = Boolean(drag?.active || (panning && didDrag));
-    if (panning) dragStart = undefined;
+    if (panning) {
+      dragStart = undefined;
+      const first = panSamples[0];
+      const last = panSamples.at(-1);
+      const elapsed = first && last ? last.time - first.time : 0;
+      const velocity =
+        event.type === 'pointerup' && didDrag && first && last && elapsed > 0
+          ? Math.max(
+              -2.5,
+              Math.min(2.5, (last.position - first.position) / elapsed)
+            )
+          : 0;
+      panSamples = [];
+      animatePan(velocity);
+    }
     setTimeout(() => (suppressClick = false), 0);
   }
 
@@ -526,6 +685,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll the history region directly.) -->
     <div
       class="viewport"
+      class:overpulling
       bind:this={viewport}
       role="region"
       aria-label="Daily habit records"
@@ -533,7 +693,10 @@
       onpointerdown={startPan}
       onpointermove={(event) => {
         pan(event);
-        magnifyUnknown(event);
+        if (event.pointerType === 'mouse') {
+          mouse = { x: event.clientX, y: event.clientY };
+          queueMagnification();
+        }
       }}
       onpointerleave={resetUnknown}
       onpointerup={endPan}
@@ -546,24 +709,32 @@
       }}
       onscroll={(event) => {
         closeMenu(false);
-        const target = event.currentTarget;
-        if (target.scrollLeft + target.clientWidth >= target.scrollWidth - 160)
-          dayCount += historyPage;
+        updateColumns(event.currentTarget.scrollLeft);
+        queueMagnification();
       }}
     >
-      <table>
+      <table
+        aria-colcount={dayCount + 1}
+        style:--history-days={dayCount}
+        style:--days-before={columnStart}
+        style:--days-after={dayCount - columnEnd}
+      >
         <colgroup>
           <col class="habit-track-column" />
+          <col class="history-before" />
           {#each days as day (day.key)}<col class="day-track-column" />{/each}
+          <col class="history-after" />
         </colgroup>
         <thead>
           <tr>
-            <th scope="col" class="habit-column">
+            <th scope="col" class="habit-column" aria-colindex="1">
               <span class="sr-only">Habit</span>
             </th>
-            {#each days as day (day.key)}
+            <td aria-hidden="true"></td>
+            {#each days as day, index (day.key)}
               <th
                 scope="col"
+                aria-colindex={columnStart + index + 2}
                 class="day-column"
                 class:today={day.key === today}
                 aria-label={day.label + (day.key === today ? ' (today)' : '')}
@@ -574,11 +745,12 @@
                 </span>
               </th>
             {/each}
+            <td aria-hidden="true"></td>
           </tr>
         </thead>
         <tbody bind:this={gridBody}>
           {#each displayed as habit (habit.id)}
-            {@const score = scores.get(habit.id)}
+            {@const score = scoreFor(habit)}
             <tr
               class="habit-row"
               class:dragging={rowDrag?.active && rowDrag.id === habit.id}
@@ -586,6 +758,7 @@
             >
               <th
                 scope="row"
+                aria-colindex="1"
                 class="habit-column"
                 onpointerdown={(event) => startRowDrag(event, habit)}
               >
@@ -625,19 +798,22 @@
                   </button>
                 </div>
               </th>
-              {#each days as day (day.key)}
+              <td aria-hidden="true"></td>
+              {#each days as day, index (day.key)}
                 {@const status = recordStatus(habit, day.key)}
-                <td class:today={day.key === today}>
+                <td
+                  class:today={day.key === today}
+                  aria-colindex={columnStart + index + 2}
+                >
                   <button
                     type="button"
-                    class="record-button"
+                    class={`record-button ${status}`}
                     aria-label={`${habit.name}, ${day.label}: ${statuses[status]}`}
                     onclick={() => cycleStatus(habit, day)}
-                  >
-                    <StatusMark {status} />
-                  </button>
+                  ></button>
                 </td>
               {/each}
+              <td aria-hidden="true"></td>
             </tr>
           {/each}
         </tbody>
