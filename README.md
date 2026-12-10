@@ -1,57 +1,26 @@
 # Kournal
 
-A personal bullet journal with a compact daily habit tracker. Tauri packages the SvelteKit frontend for desktop, and Firebase Hosting serves it in browsers, including on phones.
+My own bullet journal for tracking habits and tasks, made because none of the apps i used were quite what i wanted.
 
-## Development
+## Run it
 
-Use Node.js 22.12 or later.
+You’ll need Node.js 22.12 or later.
 
 ```sh
 npm ci
 npm run dev:ui
 ```
 
-The offline preview uses sample habits. Changes reset when you reload. Hack and Lucide are bundled locally.
+This opens an offline preview with sample habits. Changes reset when you reload. Click a date square to cycle its status, drag sideways to browse history, or drag a habit name to reorder it. Use the toolbar to search and filter.
 
-Click a date square to cycle its status. Drag horizontally to browse history or drag a habit name to reorder it. Search and filter with the toolbar icons. Rename the tracker with the pencil icon; signed-in accounts sync the title.
+## Sync across devices
 
-Format changes with Prettier:
+To use Google sign-in and sync your journal, set up a Firebase project on the Spark plan:
 
-```sh
-npm run format
-```
-
-Run checks and build:
-
-```sh
-npm run check
-npm test
-npm run build
-```
-
-## Desktop
-
-Install Rust and the [Tauri prerequisites for your operating system](https://v2.tauri.app/start/prerequisites/), then run `npm ci` and set up Firebase below. In the Google Cloud console, create an OAuth client of type **Desktop app** for your Firebase project. Add its client ID to the safelist in **Firebase Authentication → Sign-in method → Google**.
-
-Set `GOOGLE_DESKTOP_CLIENT_ID` in `.env`. If your Desktop app client requires a client secret for the token exchange, set `GOOGLE_DESKTOP_CLIENT_SECRET` there as well. These variables are read when compiling Rust. Use only credentials issued for the Desktop app client and keep `.env` outside version control.
-
-```sh
-npm run tauri dev
-npm run tauri build
-```
-
-The installer for your platform is generated under `src-tauri/target/release/bundle/`. On desktop, Google sign-in opens in your system browser. Return to Kournal when the browser prompts you. For a desktop preview with sample data and no Firebase setup, run:
-
-```sh
-npm run dev:ui:tauri
-```
-
-## Firebase
-
-1. Create a Firebase project on the Spark plan. Register a web app and copy the web app's settings to `.env` using `.env.example` as a template.
-2. Enable Google as a sign-in provider for Firebase Authentication. For web sign-in, add `localhost` to Authorized domains to use the development server with `npm run dev`. Add the deployment domain if it is absent.
+1. Create a Firebase project and web app. Copy its settings into `.env`, using `.env.example` as a guide.
+2. Enable Google sign-in in Firebase Authentication. Add `localhost` and your deployment domain to Authorized domains.
 3. Create the default Cloud Firestore database in production mode.
-4. Build the static site and deploy it with the Firestore rules and index settings. Replace `PROJECT_ID` with your Firebase project ID.
+4. Deploy the site and Firestore rules (replace `PROJECT_ID` with your Firebase project ID):
 
 ```sh
 npm run build
@@ -59,13 +28,18 @@ npx firebase-tools login
 npx firebase-tools deploy --only hosting,firestore --project PROJECT_ID
 ```
 
-Firebase Hosting serves the static build. Each account has a private habits collection and synced tracker title, protected by Firestore rules. Review usage against the [Firebase Spark limits](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans).
+Each account gets its own private habits and synced tracker title.
 
-## Project layout
+## Desktop app
 
-- `src/routes/` contains the shared frontend pages. `src/lib/habits/` contains the habit tracker and statistics.
-- `src-tauri/` contains the desktop app, packaging assets, permissions, and native Google sign-in.
-- `firebase/` contains Firestore rules and indexes. The root `firebase.json` configures their deployment and web hosting.
+Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). For Google sign-in, create a **Desktop app** OAuth client in Google Cloud, add its client ID to Firebase Authentication’s Google provider safelist, and put the ID in `GOOGLE_DESKTOP_CLIENT_ID` in `.env`. If the client needs one, put its secret in `GOOGLE_DESKTOP_CLIENT_SECRET` too. Keep `.env` private.
+
+```sh
+npm run tauri dev
+npm run tauri build
+```
+
+The desktop app opens Google sign-in in your system browser. To preview the desktop layout with sample data, run `npm run dev:ui:tauri`.
 
 ## License
 
