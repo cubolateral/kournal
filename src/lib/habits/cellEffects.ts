@@ -6,8 +6,11 @@ type GridGeometry = {
   columnCount: number;
 };
 
+export const recordedDefaultScale = 0.5;
+export const unknownDefaultScale = 0.1;
+const recordedEffectScale = 0.75;
+const unknownEffectScale = 0.25;
 const unknownReach = 128;
-const unknownMinScale = 2 / 16;
 const glowRange = unknownReach * 2;
 const rippleIntervalSeconds = 0.1;
 const glowDuration = 500;
@@ -72,23 +75,33 @@ export function createCellEffects(getGeometry: () => GridGeometry) {
 
           const button = rows[i].cells[index + 2]?.firstElementChild;
           if (!(button instanceof HTMLElement)) continue;
-          if (!button.classList.contains('unknown')) continue;
+          const square = button.querySelector<HTMLElement>('.record-square');
+          if (!square) continue;
 
-          const proximity =
-            (1 - Math.sqrt(distanceSquared) / unknownReach) ** 3;
+          const distance = Math.sqrt(distanceSquared);
+          const proximity = 1 - distance / unknownReach;
+          const easedProximity = proximity ** 2 * (3 - 2 * proximity);
+          const unknown = button.classList.contains('unknown');
+          const defaultScale = unknown
+            ? unknownDefaultScale
+            : recordedDefaultScale;
+          const effectScale = unknown
+            ? unknownEffectScale
+            : recordedEffectScale;
           nearby.set(
-            button,
-            unknownMinScale + (1 - unknownMinScale) * proximity
+            square,
+            defaultScale + (effectScale - defaultScale) * easedProximity
           );
         }
       }
 
       for (const button of enlargedSquares.keys()) {
-        if (!nearby.has(button)) button.style.removeProperty('--record-scale');
+        if (!nearby.has(button))
+          button.style.removeProperty('--record-effect-scale');
       }
       for (const [button, scale] of nearby) {
         if (scale !== enlargedSquares.get(button))
-          button.style.setProperty('--record-scale', String(scale));
+          button.style.setProperty('--record-effect-scale', String(scale));
       }
       enlargedSquares = nearby;
     });
@@ -99,7 +112,7 @@ export function createCellEffects(getGeometry: () => GridGeometry) {
     if (pointerFrame !== undefined) cancelAnimationFrame(pointerFrame);
     pointerFrame = undefined;
     for (const square of enlargedSquares.keys())
-      square.style.removeProperty('--record-scale');
+      square.style.removeProperty('--record-effect-scale');
     enlargedSquares.clear();
   }
 

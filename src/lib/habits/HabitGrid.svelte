@@ -10,7 +10,11 @@
     type Habit,
     type HabitChange
   } from './model';
-  import { createCellEffects } from './cellEffects';
+  import {
+    createCellEffects,
+    recordedDefaultScale,
+    unknownDefaultScale
+  } from './cellEffects';
 
   let {
     visible,
@@ -523,7 +527,12 @@
                   aria-label={`${habit.name}, ${day.label}: ${statuses[status]}`}
                   onclick={() => cycleStatus(habit, day)}
                 >
-                  <span class="record-square"></span>
+                  <span
+                    class="record-square"
+                    style:--record-default-scale={status === 'unknown'
+                      ? unknownDefaultScale
+                      : recordedDefaultScale}
+                  ></span>
                 </button>
               </td>
             {/each}

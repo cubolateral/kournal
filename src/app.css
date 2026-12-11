@@ -268,13 +268,21 @@ thead .habit-column {
   pointer-events: none;
 }
 .record-button.unknown .record-square {
-  width: 16px;
-  height: 16px;
   background: var(--unknown);
-  transform: scale(calc(var(--record-scale, 0.125) * var(--press-scale, 1)));
+  transform: scale(
+    calc(
+      var(--record-effect-scale, var(--record-default-scale, 0.1)) *
+        var(--press-scale, 1)
+    )
+  );
 }
 .record-button:not(.unknown) .record-square {
-  transform: scale(var(--press-scale, 1));
+  transform: scale(
+    calc(
+      var(--record-effect-scale, var(--record-default-scale, 0.5)) *
+        var(--press-scale, 1)
+    )
+  );
 }
 .record-button.done .record-square {
   background: var(--done);
