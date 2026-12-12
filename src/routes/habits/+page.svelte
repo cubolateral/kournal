@@ -12,7 +12,7 @@
   );
 </script>
 
-<div class="mx-auto max-w-6xl">
+<div>
   <header class="mb-3 flex items-center gap-2 border-b border-line/40 pb-2">
     <a
       href={resolve('/')}

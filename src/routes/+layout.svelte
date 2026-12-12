@@ -4,6 +4,8 @@
   import Sun from '@lucide/svelte/icons/sun';
   import { onMount } from 'svelte';
   import type { User } from 'firebase/auth';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import { setJournal } from '$lib/habits/journal';
   import '../app.css';
 
@@ -28,6 +30,10 @@
   let googleConfigured = $state(false);
   let authPending = $state(false);
   let error = $state('');
+  const showNavigation = $derived(visualMode || Boolean(account));
+  const onCalendar = $derived(page.route.id === '/calendar');
+  const onLife = $derived(page.route.id === '/life');
+  const onTimeline = $derived(onCalendar || onLife);
 
   onMount(() => {
     today = dayKey(new Date());
@@ -270,7 +276,11 @@
   </div>
 </header>
 
-<main class="shell pt-9 pb-12 sm:pt-15">
+<main
+  class="shell page-frame"
+  class:with-navigation={showNavigation}
+  class:timeline-frame={onTimeline}
+>
   {#if error}
     <p
       class="mb-4 rounded-lg border border-line bg-panel px-4 py-3 text-sm text-missed"
@@ -306,3 +316,58 @@
     {/if}
   {/if}
 </main>
+
+{#if showNavigation}
+  <nav
+    class="bottom-navigation fixed inset-x-0 bottom-0 z-10 flex justify-center bg-page pb-[env(safe-area-inset-bottom)]"
+    aria-label="Main navigation"
+  >
+    <a
+      class="inline-flex h-14 flex-1 items-center justify-center px-3 text-sm hover:text-ink"
+      class:text-ink={page.route.id === '/'}
+      class:text-muted={page.route.id !== '/'}
+      href={resolve('/')}
+      aria-current={page.route.id === '/' ? 'page' : undefined}
+    >
+      <span>Home</span>
+    </a>
+    <a
+      class="inline-flex h-14 flex-1 items-center justify-center px-3 text-sm hover:text-ink"
+      class:text-ink={onCalendar}
+      class:text-muted={!onCalendar}
+      href={resolve('/calendar') + '/'}
+      aria-current={onCalendar ? 'page' : undefined}
+    >
+      <span>Year</span>
+    </a>
+    <a
+      class="inline-flex h-14 flex-1 items-center justify-center px-3 text-sm hover:text-ink"
+      class:text-ink={onLife}
+      class:text-muted={!onLife}
+      href={resolve('/life') + '/'}
+      aria-current={onLife ? 'page' : undefined}
+    >
+      <span>Life</span>
+    </a>
+  </nav>
+{/if}
+
+<style>
+  .bottom-navigation a {
+    transition: color 240ms ease;
+  }
+  .with-navigation {
+    padding-bottom: calc(
+      3.5rem + env(safe-area-inset-bottom) + var(--page-block-gutter)
+    );
+  }
+  .timeline-frame {
+    display: flex;
+    flex-direction: column;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bottom-navigation a {
+      transition: none;
+    }
+  }
+</style>

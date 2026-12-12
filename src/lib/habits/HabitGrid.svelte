@@ -109,6 +109,15 @@
     columnCount: days.length
   }));
 
+  function trackPointer(event: PointerEvent) {
+    if (event.pointerType === 'mouse') cellEffects.hover(event);
+  }
+
+  function clearPointer(event: PointerEvent) {
+    if (event.pointerType === 'mouse' && event.relatedTarget === null)
+      cellEffects.clearHover();
+  }
+
   $effect(() => {
     if (!viewport || !gridBody) return;
     const node = viewport;
@@ -371,6 +380,12 @@
   }
 </script>
 
+<svelte:window
+  onpointermove={trackPointer}
+  onpointerout={clearPointer}
+  onblur={cellEffects.clearHover}
+/>
+
 {#if visible.length && days.length}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll the history region directly.) -->
   <div
@@ -395,9 +410,7 @@
       )
         cancelNamePress(event);
       pan(event);
-      if (event.pointerType === 'mouse') cellEffects.hover(event);
     }}
-    onpointerleave={cellEffects.clearHover}
     onpointerup={(event) => {
       cancelNamePress(event);
       cellEffects.releasePress(event);

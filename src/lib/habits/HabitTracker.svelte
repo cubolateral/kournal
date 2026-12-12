@@ -173,8 +173,8 @@
   }
 </script>
 
-<div class="mb-7 flex items-start justify-between gap-3 sm:mb-9">
-  <div>
+<div class="mb-7 flex flex-wrap items-start justify-between gap-3 sm:mb-9">
+  <div class="min-w-0">
     <div class="title-heading">
       {#if editingTitle}
         <form
@@ -200,7 +200,7 @@
           />
         </form>
       {:else}
-        <h1 class="text-3xl font-normal tracking-tight">{title}</h1>
+        <h1 class="page-title break-words">{title}</h1>
         <button
           type="button"
           class="icon-button title-edit-button"
@@ -212,7 +212,7 @@
       {/if}
     </div>
     {#if dateHeading}
-      <p class="mt-2 text-xs text-muted sm:text-sm">{dateHeading}</p>
+      <p class="page-subtitle mt-2">{dateHeading}</p>
     {/if}
   </div>
   <div class="flex items-center gap-1">

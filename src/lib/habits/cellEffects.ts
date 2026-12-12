@@ -7,18 +7,74 @@ type GridGeometry = {
 };
 
 export const recordedDefaultScale = 0.5;
+export const recordedCircleRadius = 16;
 export const unknownDefaultScale = 0.1;
-const recordedEffectScale = 0.75;
-const unknownEffectScale = 0.25;
-const unknownReach = 128;
+export const recordedEffectScale = 0.65;
+export const unknownEffectScale = 0.25;
+export const unknownReach = 128;
+const springDamping = 10;
+const springFrequency = 13;
+const springDampingRatio = 0.8;
 const glowRange = unknownReach * 2;
 const rippleIntervalSeconds = 0.1;
 const glowDuration = 500;
-const glowMax = 0.5;
+const glowMax = 1;
 const glowRiseDuration = 100;
-const selectedPressScale = 0.5;
-const selectedPressDuration = 250;
-const selectedReleaseDuration = 500;
+export const selectedPressScale = 0.5;
+export const selectedPressDuration = 250;
+export const selectedPressEasing = 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+export const selectedReleaseDuration = 500;
+
+export function selectedPressProgress(progress: number) {
+  let start = 0;
+  let end = 1;
+
+  for (let step = 0; step < 12; step++) {
+    const parameter = (start + end) / 2;
+    const inverse = 1 - parameter;
+    const position =
+      3 * inverse ** 2 * parameter * 0.2 +
+      3 * inverse * parameter ** 2 * 0.2 +
+      parameter ** 3;
+    if (position < progress) start = parameter;
+    else end = parameter;
+  }
+
+  const parameter = (start + end) / 2;
+  const inverse = 1 - parameter;
+  return (
+    3 * inverse ** 2 * parameter * 0.8 +
+    3 * inverse * parameter ** 2 * 1 +
+    parameter ** 3
+  );
+}
+
+export function circleScale(distance: number, unknown: boolean) {
+  const defaultScale = unknown ? unknownDefaultScale : recordedDefaultScale;
+  const effectScale = unknown ? unknownEffectScale : recordedEffectScale;
+  const proximity = Math.max(0, 1 - distance / unknownReach);
+  const easedProximity = proximity ** 2 * (3 - 2 * proximity);
+  return defaultScale + (effectScale - defaultScale) * easedProximity;
+}
+
+export function springResponse(time: number) {
+  const dampedFrequency =
+    springFrequency * Math.sqrt(1 - springDampingRatio ** 2);
+  return Math.exp(-springDamping * time) * Math.cos(dampedFrequency * time);
+}
+
+export function stepSpring(
+  position: number,
+  velocity: number,
+  target: number,
+  elapsed: number
+) {
+  const acceleration =
+    springFrequency ** 2 * (target - position) -
+    2 * springDampingRatio * springFrequency * velocity;
+  const nextVelocity = velocity + acceleration * elapsed;
+  return [position + nextVelocity * elapsed, nextVelocity] as const;
+}
 
 export function createCellEffects(getGeometry: () => GridGeometry) {
   let pointerFrame: number | undefined;
@@ -78,20 +134,8 @@ export function createCellEffects(getGeometry: () => GridGeometry) {
           const square = button.querySelector<HTMLElement>('.record-square');
           if (!square) continue;
 
-          const distance = Math.sqrt(distanceSquared);
-          const proximity = 1 - distance / unknownReach;
-          const easedProximity = proximity ** 2 * (3 - 2 * proximity);
           const unknown = button.classList.contains('unknown');
-          const defaultScale = unknown
-            ? unknownDefaultScale
-            : recordedDefaultScale;
-          const effectScale = unknown
-            ? unknownEffectScale
-            : recordedEffectScale;
-          nearby.set(
-            square,
-            defaultScale + (effectScale - defaultScale) * easedProximity
-          );
+          nearby.set(square, circleScale(Math.sqrt(distanceSquared), unknown));
         }
       }
 
@@ -182,7 +226,7 @@ export function createCellEffects(getGeometry: () => GridGeometry) {
       ],
       {
         duration: selectedPressDuration,
-        easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        easing: selectedPressEasing,
         fill: 'forwards'
       }
     );
@@ -204,14 +248,10 @@ export function createCellEffects(getGeometry: () => GridGeometry) {
       ) || selectedPressScale;
     selectedAnimations.get(pressed.element)?.cancel();
     const frames: Keyframe[] = [];
-    const damping = 9;
-    const frequency = 15;
-    const dampedFrequency = frequency * Math.sqrt(1 - 0.45 ** 2);
     for (let step = 0; step <= 24; step++) {
       const progress = step / 24;
       const time = (selectedReleaseDuration * progress) / 1000;
-      const response =
-        Math.exp(-damping * time) * Math.cos(dampedFrequency * time);
+      const response = springResponse(time);
       frames.push({
         '--press-scale': String(1 + (currentScale - 1) * response),
         offset: progress
