@@ -2,6 +2,7 @@
   import LogOut from '@lucide/svelte/icons/log-out';
   import Moon from '@lucide/svelte/icons/moon';
   import Sun from '@lucide/svelte/icons/sun';
+  import { isTauri } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import type { User } from 'firebase/auth';
@@ -21,6 +22,7 @@
   } from '$lib/habits/model';
 
   const visualMode = import.meta.env.DEV && import.meta.env.MODE === 'ui';
+  const desktop = isTauri();
   let client: typeof import('$lib/firebase') | undefined = $state();
   let account = $state.raw<User | null>(null);
   let habits = $state.raw<Habit[]>([]);
@@ -91,6 +93,9 @@
   });
 
   onMount(() => {
+    // Desktop navigation uses the app controls, even if the WebView handles Back itself.
+    if (desktop) document.body.dataset.sveltekitReplacestate = 'true';
+
     today = dayKey(new Date());
     if (visualMode) {
       habits = sampleHabits(today);
@@ -149,6 +154,8 @@
     }
 
     return () => {
+      if (desktop) delete document.body.dataset.sveltekitReplacestate;
+
       active = false;
       unsubscribeAuth?.();
       window.clearInterval(timer);
@@ -167,7 +174,7 @@
       if (!active || account?.uid !== uid) return;
 
       loadingHabits = true;
-      error = 'Could not load your habits. Reload the page to try again.';
+      error = 'Could not load your habits. Reopen Kournal to try again.';
     };
 
     import('$lib/habits/firestore')
@@ -307,6 +314,39 @@
     changeHabit,
     renameHabitTitle
   });
+
+  function preventBrowserAction(event: Event) {
+    event.preventDefault();
+  }
+
+  function rejectDrop(event: DragEvent) {
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+  }
+
+  function preventDesktopMouseAction(event: MouseEvent) {
+    // Wry checks mouseup cancellation before handling the side buttons.
+    if (desktop && (event.button === 1 || event.button >= 3))
+      event.preventDefault();
+  }
+
+  function preventDesktopLinkAction(event: MouseEvent) {
+    if (
+      desktop &&
+      (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
+      event.target instanceof Element &&
+      event.target.closest('a[href]')
+    )
+      event.preventDefault();
+  }
+
+  function preventDesktopHistoryKey(event: KeyboardEvent) {
+    if (
+      desktop &&
+      (event.key === 'BrowserBack' || event.key === 'BrowserForward')
+    )
+      event.preventDefault();
+  }
 </script>
 
 <svelte:head>
@@ -317,7 +357,17 @@
   />
 </svelte:head>
 
-<svelte:window oncontextmenu={(event) => event.preventDefault()} />
+<svelte:window
+  oncontextmenu={preventBrowserAction}
+  ondragstart={preventBrowserAction}
+  ondragover={rejectDrop}
+  ondrop={preventBrowserAction}
+  onmousedown={preventDesktopMouseAction}
+  onmouseup={preventDesktopMouseAction}
+  onauxclick={preventDesktopMouseAction}
+  onclick={preventDesktopLinkAction}
+  onkeydown={preventDesktopHistoryKey}
+/>
 
 <header class="bg-page">
   <div class="shell flex min-h-16 items-center justify-between gap-3">
@@ -376,9 +426,7 @@
 
   {#if loading || loadingHabits}
     {#if !error}
-      <p class="text-sm text-muted" role="status">
-        Loading habits…
-      </p>
+      <p class="text-sm text-muted" role="status">Loading habits…</p>
     {/if}
   {:else if visualMode || account}
     {#key account?.uid}
@@ -457,7 +505,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-
     .bottom-navigation a {
       transition: none;
     }

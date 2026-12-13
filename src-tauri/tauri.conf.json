@@ -10,7 +10,16 @@
     "frontendDist": "../build"
   },
   "app": {
-    "windows": [{ "title": "Kournal", "width": 1000, "height": 720 }],
+    "windows": [
+      {
+        "title": "Kournal",
+        "width": 1000,
+        "height": 720,
+        "allowLinkPreview": false,
+        "browserAcceleratorKeys": false,
+        "onNewWindow": { "action": "deny" }
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; style-src 'self' 'unsafe-inline'"
     }
