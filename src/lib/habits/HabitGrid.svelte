@@ -66,9 +66,12 @@
     active: boolean;
   };
   const journal = getJournal();
+
   onMount(async () => {
     const savedLeft = journal.historyScroll();
+
     if (!savedLeft) return;
+
     dayCount = Math.max(
       dayCount,
       Math.ceil((savedLeft + window.innerWidth) / recordPitch) + columnBuffer
@@ -133,11 +136,14 @@
   const displayed = $derived.by(() => {
     const drag = rowDrag;
     if (!drag?.active || !dragOverId) return visible;
+
     const from = visible.findIndex((habit) => habit.id === drag.id);
     const to = visible.findIndex((habit) => habit.id === dragOverId);
     if (from < 0 || to < 0) return visible;
+
     const rows = [...visible];
     rows.splice(to, 0, rows.splice(from, 1)[0]);
+
     return rows;
   });
 
@@ -160,15 +166,19 @@
   );
   $effect(() => {
     const habits = visible;
+
     edits.observe((id) => habits.find((habit) => habit.id === id));
   });
 
   $effect(() => {
     if (!viewport || !gridBody) return;
+
     const observer = new ResizeObserver(measureGrid);
+
     observer.observe(viewport);
     observer.observe(gridBody);
     for (const row of gridBody.rows) observer.observe(row);
+
     return () => observer.disconnect();
   });
 
@@ -179,17 +189,23 @@
 
   $effect(() => {
     if (!canvas || !visibleWidth || !canvasHeight || !unknownColor) return;
+
     const marks: RecordMark[] = [];
     const firstDay = Math.max(0, Math.floor(left / dayWidth) - columnStart);
     const lastDay = Math.min(
       days.length,
       Math.ceil((left + visibleWidth) / dayWidth) - columnStart
     );
+
     for (const [row, bounds] of rowBounds.entries()) {
       if (bounds.bottom <= clipTop) continue;
+
       if (bounds.top >= clipTop + canvasHeight) break;
+
       const habit = displayed[row];
+
       if (!habit) break;
+
       const y = (bounds.top + bounds.bottom) / 2 - clipTop;
       const automatic = automaticCompletionDays(
         habit,
@@ -227,13 +243,17 @@
 
   function measureGrid() {
     if (!viewport || !gridBody) return;
+
     const header = viewport.querySelector<HTMLTableRowElement>('thead tr');
+
     dayWidth = header?.cells[2]?.getBoundingClientRect().width || recordPitch;
     habitWidth = header?.cells[0]?.offsetWidth ?? 0;
     visibleWidth = Math.max(0, viewport.clientWidth - habitWidth);
     const body = gridBody.getBoundingClientRect();
+
     rowBounds = Array.from(gridBody.rows, (row) => {
       const rect = row.getBoundingClientRect();
+
       return { top: rect.top - body.top, bottom: rect.bottom - body.top };
     });
     updateCanvasBounds();
@@ -243,7 +263,9 @@
 
   function updateCanvasBounds() {
     if (!viewport || !gridBody) return;
+
     const body = gridBody.getBoundingClientRect();
+
     bodyTop = body.top - viewport.getBoundingClientRect().top;
     // Bound the backing bitmap to the visible rows, with room for moving marks.
     clipTop = Math.max(0, Math.floor(-body.top) - recordPitch);
@@ -256,7 +278,9 @@
 
   function markPosition(event: MouseEvent): Point | undefined {
     const bounds = layer?.getBoundingClientRect();
+
     if (!bounds) return;
+
     if (
       event.clientX < bounds.left ||
       event.clientX >= bounds.right ||
@@ -277,15 +301,18 @@
     );
     const habit = displayed[row];
     const day = days[Math.floor((point.x + left) / dayWidth) - columnStart];
+
     if (point.x >= 0 && habit && day) return { habit, day: day.key };
   }
 
   function keydown(event: KeyboardEvent) {
     if (event.target !== viewport || !viewport || !keyboardHabit) return;
+
     gridFocused = true;
     const row = displayed.indexOf(keyboardHabit);
     let column = keyboard?.column ?? Math.floor(left / dayWidth);
     let nextRow = row;
+
     switch (event.key) {
       case 'ArrowLeft':
         column--;
@@ -304,6 +331,7 @@
         if (keyboardDate)
           void edits.cycle({ habit: keyboardHabit, day: keyboardDate.key });
         event.preventDefault();
+
         return;
       default:
         return;
@@ -323,6 +351,7 @@
 
   function updateColumns(scrollLeft: number) {
     if (!dayWidth) return;
+
     const first = Math.floor(Math.max(0, scrollLeft) / dayWidth);
     const last = Math.ceil((Math.max(0, scrollLeft) + visibleWidth) / dayWidth);
     if (last + columnBuffer >= dayCount)
@@ -354,6 +383,7 @@
     if (event.pointerType !== 'touch' || !event.isPrimary) return;
 
     const { currentTarget: anchor, pointerId, clientX: x, clientY: y } = event;
+
     cancelNamePress();
     namePress = {
       pointerId,
@@ -384,6 +414,7 @@
     overpullTimer = undefined;
     viewport.classList.remove('returning-overpull');
     const wasAnimating = panFrame !== undefined;
+
     stopPanMotion();
     panPosition = wasAnimating ? panPosition : viewport.scrollLeft;
     dragStart = {
@@ -397,6 +428,7 @@
 
   function startRowDrag(event: PointerEvent, habit: Habit) {
     if (!canReorder || event.button !== 0) return;
+
     rowDrag = {
       id: habit.id,
       pointerId: event.pointerId,
@@ -437,6 +469,7 @@
     if (!viewport || !dragStart || dragStart.pointerId !== event.pointerId)
       return;
     const distance = event.clientX - dragStart.x;
+
     if (!didDrag && Math.abs(distance) > 5) {
       didDrag = true;
       input.cancel();
@@ -446,6 +479,7 @@
     if (!didDrag) return;
 
     const position = dragStart.scrollLeft - distance;
+
     setPanPosition(position);
     panSamples.push({ position, time: event.timeStamp });
     while (panSamples.length > 2 && event.timeStamp - panSamples[0].time > 100)
@@ -454,9 +488,12 @@
 
   function setPanPosition(position: number) {
     if (!viewport) return;
+
     const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+
     panPosition = Math.min(position, max);
     const scrollLeft = Math.max(0, panPosition);
+
     if (viewport.scrollLeft !== scrollLeft) viewport.scrollLeft = scrollLeft;
 
     // Hysteresis keeps pointer noise near the boundary from toggling the bounce.
@@ -466,6 +503,7 @@
       : 0;
     overpullOffset = overpull;
     const wrapper = viewport.parentElement;
+
     if (overpull) {
       if (overpullTimer !== undefined) clearTimeout(overpullTimer);
       overpullTimer = undefined;
@@ -493,22 +531,27 @@
     stopPanMotion();
     if (panPosition < 0) setPanPosition(0);
     if (panPosition === 0 && velocity < 0) return;
+
     let previousTime = performance.now();
 
     function frame(time: number) {
       const elapsed = Math.min(time - previousTime, 32);
+
       previousTime = time;
       velocity = coastVelocity(velocity, elapsed);
       const position = panPosition + velocity * elapsed;
+
       if (position < 0) {
         setPanPosition(0);
         stopPanMotion();
+
         return;
       }
       setPanPosition(position);
 
       if (Math.abs(velocity) < 0.005 && panPosition >= 0) {
         stopPanMotion();
+
         return;
       }
       panFrame = requestAnimationFrame(frame);
@@ -525,6 +568,7 @@
 
     if (drag) {
       const targetId = dragOverId;
+
       rowDrag = undefined;
       dragOverId = undefined;
       if (
@@ -541,6 +585,7 @@
       const velocity =
         event.type === 'pointerup' && didDrag ? releaseVelocity(panSamples) : 0;
       panSamples = [];
+
       animatePan(velocity);
     }
     setTimeout(() => (suppressClick = false), 0);
@@ -548,6 +593,7 @@
 
   $effect(() => {
     if (!viewport) return;
+
     return () => {
       stopPanMotion();
       cancelNamePress();
@@ -656,7 +702,9 @@
         <colgroup>
           <col class="habit-track-column" />
           <col class="history-before" />
-          {#each days as day (day.key)}<col class="day-track-column" />{/each}
+          {#each days as day (day.key)}
+            <col class="day-track-column" />
+          {/each}
           <col class="history-after" />
         </colgroup>
         <thead>
@@ -782,16 +830,20 @@
     overflow: hidden;
     pointer-events: none;
   }
+
   .record-layer canvas {
     display: block;
     transform: translateX(var(--pan-overpull, 0px));
   }
+
   .viewport:global(.returning-overpull) + .record-layer canvas {
     transition: transform 180ms ease-out;
   }
+
   .habit-name {
     transition: color var(--motion-feedback);
   }
+
   .goal-progress {
     display: block;
     width: var(--goal-diameter);
@@ -805,6 +857,7 @@
     );
     transition: --goal-progress var(--motion-feedback);
   }
+
   .habit-name:hover,
   .habit-name:focus-visible {
     color: var(--habit-color);

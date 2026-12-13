@@ -76,36 +76,44 @@ body {
   -webkit-user-select: none;
   user-select: none;
 }
+
 .page-frame {
   flex: 1;
   min-width: 0;
   padding-block: var(--page-block-gutter);
 }
+
 .page-title {
   @apply text-3xl font-normal tracking-tight text-ink;
 }
+
 .page-subtitle {
   @apply text-xs text-muted sm:text-sm;
 }
+
 input,
 textarea,
 [contenteditable='true'] {
   -webkit-user-select: text;
   user-select: text;
 }
+
 :focus-visible {
   outline: 2px solid var(--muted);
   outline-offset: 2px;
 }
+
 button:not(:disabled),
 select {
   cursor: pointer;
 }
+
 .tracker button:not(:disabled),
 .tracker select,
 .tracker a[href] {
   cursor: default;
 }
+
 button:disabled {
   opacity: 0.42;
 }
@@ -114,22 +122,27 @@ button:disabled {
   @apply mx-auto w-full;
   padding-inline: var(--page-gutter);
 }
+
 .icon-button {
   @apply inline-grid size-10 shrink-0 place-items-center text-muted;
   transition: color var(--motion-feedback);
 }
+
 .text-button {
   @apply inline-flex min-h-10 items-center justify-center rounded-md px-3 text-sm text-ink;
   transition: color var(--motion-feedback);
 }
+
 .primary-button {
   @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-ink px-4 text-sm font-bold text-page;
 }
+
 .icon-button:not(:disabled):hover,
 .icon-button.active,
 .text-button:not(:disabled):hover {
   color: var(--ink);
 }
+
 .primary-button:not(:disabled):hover {
   opacity: 0.85;
 }
@@ -138,66 +151,84 @@ button:disabled {
   --habit-width: 15rem;
   --day-width: 2rem;
 }
+
 .search-field {
   @apply flex min-h-10 w-full items-center border-b border-line text-sm;
 }
+
 .search-field:focus-within {
   border-color: var(--ink);
 }
+
 .search-field input::-webkit-search-cancel-button {
   cursor: pointer;
 }
+
 .viewport {
   @apply overflow-x-auto select-none;
   scrollbar-width: none;
   overscroll-behavior-x: none;
   scroll-padding-inline-start: var(--habit-width);
 }
+
 .viewport::-webkit-scrollbar {
   display: none;
 }
+
 .viewport:focus-visible {
   outline-offset: -2px;
 }
+
 .viewport.overpulling table {
   transform: translate3d(var(--pan-overpull), 0, 0);
 }
+
 .viewport.overpulling .habit-column {
   transform: translate3d(calc(-1 * var(--pan-overpull)), 0, 0);
 }
+
 .viewport.returning-overpull table {
   transform: translate3d(var(--pan-overpull), 0, 0);
   transition: transform 180ms ease-out;
 }
+
 .viewport.returning-overpull .habit-column {
   transform: translate3d(calc(-1 * var(--pan-overpull)), 0, 0);
   transition: transform 180ms ease-out;
 }
+
 .tracker table {
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
   width: calc(var(--habit-width) + var(--history-days) * var(--day-width));
 }
+
 .tracker th,
 .tracker td {
   border: 0;
 }
+
 col.habit-track-column {
   width: var(--habit-width);
 }
+
 col.day-track-column {
   width: var(--day-width);
 }
+
 col.history-before {
   width: calc(var(--days-before) * var(--day-width));
 }
+
 col.history-after {
   width: calc(var(--days-after) * var(--day-width));
 }
+
 .tracker thead th {
   @apply h-14 text-sm font-normal;
 }
+
 .habit-column {
   @apply sticky left-0 z-1 bg-page text-left;
   z-index: 2;
@@ -208,6 +239,7 @@ col.history-after {
   min-width: var(--habit-width);
   max-width: var(--habit-width);
 }
+
 .habit-column::after {
   position: absolute;
   inset-block: 0;
@@ -218,22 +250,27 @@ col.history-after {
   content: '';
   pointer-events: none;
 }
+
 .day-column {
   width: var(--day-width);
   min-width: var(--day-width);
   max-width: var(--day-width);
   padding: 0;
 }
+
 thead .habit-column {
   @apply text-xs text-muted;
   z-index: 3;
 }
+
 .day-column {
   color: var(--muted);
 }
+
 .day-column.today {
   color: var(--ink);
 }
+
 .habit-name {
   @apply pr-3 sm:pr-4;
   cursor: default;
@@ -241,13 +278,16 @@ thead .habit-column {
   -webkit-touch-callout: none;
   user-select: none;
 }
+
 .habit-row.dragging .habit-name {
   cursor: grabbing;
   opacity: 0.7;
 }
+
 .title-heading {
   @apply flex min-h-9 items-center gap-2;
 }
+
 .title-edit-button {
   width: 2rem;
   height: 2rem;
@@ -256,22 +296,27 @@ thead .habit-column {
     color var(--motion-feedback),
     opacity 150ms ease;
 }
+
 .title-heading:hover .title-edit-button,
 .title-edit-button:focus-visible {
   opacity: 1;
 }
+
 .title-form {
   min-width: 0;
 }
+
 .title-input {
   @apply w-full bg-transparent text-3xl font-normal tracking-tight;
   border: 0;
   border-bottom: 1px solid #808080;
   outline: 0;
 }
+
 .title-input:focus {
   border-color: var(--ink);
 }
+
 .empty-state {
   @apply grid min-h-52 place-content-center justify-items-center px-4 text-center text-sm text-muted;
 }
@@ -284,24 +329,31 @@ dialog,
   color: var(--ink);
   box-shadow: none;
 }
+
 dialog {
   @apply m-auto w-full max-w-[min(28rem,calc(100%-2rem))];
 }
+
 dialog::backdrop {
   background: rgb(0 0 0 / 56%);
 }
+
 .dialog-header {
   @apply flex items-center justify-between gap-3 px-5 py-2;
 }
+
 .dialog-header h2 {
   @apply text-base font-bold;
 }
+
 .dialog-body {
   @apply p-5;
 }
+
 .form-field {
   @apply grid gap-2 text-sm;
 }
+
 .control {
   @apply min-h-10 w-full px-0 py-2 text-sm;
   border: 0;
@@ -311,39 +363,48 @@ dialog::backdrop {
   color: var(--ink);
   transition: border-color var(--motion-feedback);
 }
+
 .control:focus {
   border-color: var(--ink);
   outline: none;
 }
+
 select.control option {
   background: var(--popup);
   color: var(--ink);
 }
+
 .popover {
   @apply fixed inset-auto m-0 max-w-[calc(100vw-1rem)] p-1;
 }
+
 .menu-option {
   @apply flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm;
   transition: color var(--motion-feedback);
 }
+
 .menu-option:hover,
 .menu-option[aria-pressed='true'] {
   color: var(--ink);
 }
+
 .menu-option:focus-visible {
   outline-offset: -2px;
 }
+
 .menu-option input {
   accent-color: var(--ink);
 }
 
 @media (max-width: 39.99rem) {
+
   .tracker {
     --habit-width: 9rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   :root {
     --motion-feedback: 0s linear;
     --motion-settle: 0s linear;

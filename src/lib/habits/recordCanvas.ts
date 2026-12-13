@@ -57,7 +57,9 @@ export function createRecordCanvas() {
 
   function pressScale(time: number) {
     if (!press) return 1;
+
     const elapsed = Math.max(0, time - press.time);
+
     return press.releasing
       ? 1 + (press.scale - 1) * springResponse(elapsed / 1000)
       : 1 +
@@ -68,11 +70,14 @@ export function createRecordCanvas() {
   function draw(time: number) {
     frame = undefined;
     if (!scene) return;
+
     const { canvas, width, height, marks, reduced, pixelRatio, effectScale } =
       scene;
     if (width <= 0 || height <= 0) return;
+
     const context = canvas.getContext('2d');
     if (!context) return;
+
     const bitmapWidth = Math.max(
       1,
       Math.round(width * Math.min(pixelRatio, 3))
@@ -104,6 +109,7 @@ export function createRecordCanvas() {
     const pressedScale = pressScale(time);
     const rippleReach = glowRange * effectScale;
     const rippleStep = recordPitch * effectScale;
+
     ripples = reduced
       ? []
       : ripples.filter(
@@ -113,6 +119,7 @@ export function createRecordCanvas() {
         );
     const sources = ripples.flatMap((ripple) => {
       const source = positions.get(ripple.id);
+
       return source ? [{ source, age: time - ripple.time }] : [];
     });
     let moving =
@@ -141,8 +148,10 @@ export function createRecordCanvas() {
       if (scale !== target) moving = true;
       if (scale !== resting) nextScales.set(id, scale);
       let brightness = 0;
+
       for (const { source, age } of sources) {
         const offset = Math.hypot(x - source.x, y - source.y);
+
         if (offset < rippleReach)
           brightness += recordGlowBrightness(
             age - recordGlowDelay(offset, rippleStep)
@@ -175,6 +184,7 @@ export function createRecordCanvas() {
     },
     hover(point?: Point) {
       if (!pointer && !point) return;
+
       pointer = point;
       invalidate();
     },
@@ -184,7 +194,9 @@ export function createRecordCanvas() {
     },
     release() {
       if (!press || press.releasing) return;
+
       const time = performance.now();
+
       press = { ...press, scale: pressScale(time), time, releasing: true };
       invalidate();
     },
@@ -223,9 +235,12 @@ export function observeRecordPalette(
   const read = () => update(recordPalette(getComputedStyle(root)));
   read();
   const observer = new MutationObserver(read);
+
   observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+
   return () => observer.disconnect();
 }
+
 function drawMark(
   context: CanvasRenderingContext2D,
   status: Status,
@@ -277,6 +292,7 @@ function drawMark(
 
   if (outlined) {
     const lineWidth = selectionLineWidth(recordedCircleRadius * 2);
+
     context.beginPath();
     context.arc(x, y, radius + selectionGap + lineWidth / 2, 0, Math.PI * 2);
     context.lineWidth = lineWidth;

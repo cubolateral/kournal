@@ -36,6 +36,7 @@
     padding-block: 0.25rem;
     transition: color var(--motion-feedback);
   }
+
   input:checked + .option {
     color: var(--ink);
   }

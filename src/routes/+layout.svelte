@@ -11,6 +11,7 @@
   import '../app.css';
 
   let { children } = $props();
+
   import {
     applyHabitChange,
     dayKey,
@@ -51,12 +52,15 @@
 
   function homeKey(route: string | null | undefined, url: URL | undefined) {
     if (route === '/') return '';
+
     if (route === '/habits') return url?.searchParams.get('id') ?? undefined;
   }
 
   beforeNavigate(({ from }) => {
     const key = homeKey(from?.route.id, from?.url);
+
     if (key === undefined) return;
+
     openHabitId = key || null;
     scrollPositions.set(key, {
       top: window.scrollY,
@@ -68,10 +72,14 @@
 
   afterNavigate(async ({ to, type }) => {
     const key = homeKey(to?.route.id, to?.url);
+
     if (key === undefined) return;
+
     openHabitId = key || null;
     const position = scrollPositions.get(key);
+
     if (!position || type === 'popstate') return;
+
     await tick();
     requestAnimationFrame(() => {
       if (
@@ -94,6 +102,7 @@
         // The switch still works when browser storage is unavailable.
       }
     }
+
     const timer = window.setInterval(
       () => (today = dayKey(new Date())),
       30_000
@@ -106,14 +115,17 @@
       import('$lib/firebase')
         .then(async (firebase) => {
           if (!active) return;
+
           client = firebase;
           if (!firebase.auth) {
             loading = false;
+
             return;
           }
 
           googleConfigured = await firebase.googleSignInConfigured();
           if (!active) return;
+
           unsubscribeAuth = firebase.onAuthStateChanged(
             firebase.auth,
             (user) => {
@@ -130,6 +142,7 @@
         })
         .catch(() => {
           if (!active) return;
+
           error = 'Could not start Google sign-in.';
           loading = false;
         });
@@ -144,6 +157,7 @@
 
   $effect(() => {
     const uid = account?.uid;
+
     if (!uid) return;
 
     let active = true;
@@ -151,6 +165,7 @@
     let unsubscribeTitle: (() => void) | undefined;
     const fail = () => {
       if (!active || account?.uid !== uid) return;
+
       loadingHabits = true;
       error = 'Could not load your habits. Reload the page to try again.';
     };
@@ -163,6 +178,7 @@
           uid,
           (entries) => {
             if (!active || account?.uid !== uid) return;
+
             habits = entries;
             loadingHabits = false;
           },
@@ -172,6 +188,7 @@
           uid,
           (value) => {
             if (!active || account?.uid !== uid) return;
+
             habitTitle = value;
           },
           fail
@@ -224,15 +241,21 @@
     error = '';
     if (visualMode) {
       habits = applyHabitChange(habits, change);
+
       return true;
     }
+
     const uid = account?.uid;
+
     if (!uid) return false;
 
     try {
       const { writeHabit } = await import('$lib/habits/firestore');
+
       if (account?.uid !== uid) return false;
+
       await writeHabit(uid, change);
+
       return account?.uid === uid;
     } catch {
       if (account?.uid === uid)
@@ -244,17 +267,24 @@
   async function renameHabitTitle(value: string) {
     if (visualMode) {
       habitTitle = value;
+
       return true;
     }
+
     const uid = account?.uid;
+
     if (!uid) return false;
 
     try {
       const { writeHabitTitle } = await import('$lib/habits/firestore');
+
       if (account?.uid !== uid) return false;
+
       await writeHabitTitle(uid, value);
       if (account?.uid !== uid) return false;
+
       habitTitle = value;
+
       return true;
     } catch {
       if (account?.uid === uid)
@@ -308,7 +338,11 @@
           : 'Switch to dark theme'}
         onclick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
       >
-        {#if theme === 'dark'}<Sun size={18} />{:else}<Moon size={18} />{/if}
+        {#if theme === 'dark'}
+          <Sun size={18} />
+        {:else}
+          <Moon size={18} />
+        {/if}
       </button>
       {#if account}
         <button
@@ -341,11 +375,15 @@
   {/if}
 
   {#if loading || loadingHabits}
-    {#if !error}<p class="text-sm text-muted" role="status">
+    {#if !error}
+      <p class="text-sm text-muted" role="status">
         Loading habits…
-      </p>{/if}
+      </p>
+    {/if}
   {:else if visualMode || account}
-    {#key account?.uid}{@render children()}{/key}
+    {#key account?.uid}
+      {@render children()}
+    {/key}
   {:else}
     <h1 class="text-3xl font-bold tracking-tight">Habits</h1>
     {#if client?.auth && googleConfigured}
@@ -406,16 +444,20 @@
   .bottom-navigation a {
     transition: color 240ms ease;
   }
+
   .with-navigation {
     padding-bottom: calc(
       3.5rem + env(safe-area-inset-bottom) + var(--page-block-gutter)
     );
   }
+
   .timeline-frame {
     display: flex;
     flex-direction: column;
   }
+
   @media (prefers-reduced-motion: reduce) {
+
     .bottom-navigation a {
       transition: none;
     }

@@ -51,6 +51,7 @@
       menuAnchor === anchor
     ) {
       close();
+
       return;
     }
     menu = selection;
@@ -68,6 +69,7 @@
         ? y + 4
         : (point?.y ?? bounds.top) - offsetHeight - 4;
     popover.style.left = `${Math.max(8, Math.min(x, window.innerWidth - offsetWidth - 8))}px`;
+
     popover.style.top = `${Math.max(8, top)}px`;
     const firstOption =
       popover.querySelector<HTMLElement>('[aria-pressed="true"]') ??
@@ -77,6 +79,7 @@
 
   export function close(restoreFocus = true) {
     if (!popover?.matches(':popover-open')) return;
+
     popover.hidePopover();
     if (restoreFocus) menuAnchor?.focus({ preventScroll: true });
   }
@@ -139,9 +142,11 @@
         });
       }}
     >
-      {#if habit.archived}<ArchiveRestore size={15} /> Restore{:else}<Archive
-          size={15}
-        /> Archive{/if}
+      {#if habit.archived}
+        <ArchiveRestore size={15} /> Restore
+      {:else}
+        <Archive size={15} /> Archive
+      {/if}
     </button>
     {#if !sortByName}
       <button

@@ -30,7 +30,12 @@ Kournal is a personal Bullet Journal for phones and computers. The code is publi
 
 ### Code layout and spacing
 
-- Use blank lines to mark meaningful changes in purpose. Keep related declarations and operations together.
+- Put a blank line between sibling functions and handlers, including small helpers.
+- Separate a function's setup and declaration groups from validation, calculations, state changes, and its final return when those stages change purpose.
+- Keep declarations that describe the same state or calculation together, but separate them from the logic that consumes them.
+- In Svelte components, keep imports, component state, derived values, effects, handlers, and markup grouped by purpose. Separate these groups when their responsibility changes.
+- Put blank lines between CSS rules and distinct selector groups. Keep the declarations within each rule together.
+- Avoid uninterrupted blocks that mix unrelated work and excessive blank lines that fragment a single thought. Apply the same judgment across Svelte, TypeScript, CSS, Firestore Rules, and Rust source files.
 - Group test setup, the behavior being exercised, and assertions into distinct blocks. Keep assertions about the same outcome together.
 
 ## Validation

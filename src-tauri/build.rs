@@ -1,5 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=../.env");
+
     let file_values: std::collections::HashMap<_, _> = match dotenvy::from_path_iter("../.env") {
         Ok(entries) => entries
             .collect::<Result<_, _>>()
@@ -12,11 +13,13 @@ fn main() {
 
     for key in ["GOOGLE_DESKTOP_CLIENT_ID", "GOOGLE_DESKTOP_CLIENT_SECRET"] {
         println!("cargo:rerun-if-env-changed={key}");
+
         if let Some(value) = std::env::var(key)
             .ok()
             .or_else(|| file_values.get(key).cloned())
         {
             assert!(!value.contains(['\r', '\n']), "Invalid {key}");
+
             println!("cargo:rustc-env={key}={value}");
         }
     }

@@ -14,6 +14,7 @@
   const counts = $derived.by(() => {
     const result = names.map(() => 0);
     for (const day of completions) result[weekdayIndex(day)]++;
+
     return result;
   });
   const max = $derived(Math.max(...counts));
@@ -48,5 +49,7 @@
         ? 'All weekdays tied'
         : 'Strongest · ' + strongest.join(', ')}
     </p>
-  {:else}<p class="mt-2 text-xs text-muted">No completions yet.</p>{/if}
+  {:else}
+    <p class="mt-2 text-xs text-muted">No completions yet.</p>
+  {/if}
 </section>

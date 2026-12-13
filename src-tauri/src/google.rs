@@ -29,10 +29,12 @@ fn sign_in() -> Result<String, &'static str> {
 
     let server =
         Server::http("127.0.0.1:0").map_err(|_| "Could not start the sign-in listener.")?;
+
     let redirect = format!("http://{}/callback", server.server_addr());
     let state = random_token()?;
     let verifier = random_token()?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+
     let mut authorize = Url::parse("https://accounts.google.com/o/oauth2/v2/auth").unwrap();
     authorize.query_pairs_mut().extend_pairs([
         ("client_id", CLIENT_ID),
@@ -44,9 +46,11 @@ fn sign_in() -> Result<String, &'static str> {
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
     ]);
+
     open::that_detached(authorize.as_str()).map_err(|_| "Could not open your browser.")?;
 
     let code = receive_code(server, &redirect, &state)?;
+
     let mut form = vec![
         ("client_id", CLIENT_ID),
         ("code", &code),
@@ -78,18 +82,22 @@ fn sign_in() -> Result<String, &'static str> {
 
 fn random_token() -> Result<String, &'static str> {
     let mut bytes = [0; 32];
+
     getrandom::fill(&mut bytes).map_err(|_| "Could not start secure sign-in.")?;
+
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 fn receive_code(server: Server, redirect: &str, state: &str) -> Result<String, &'static str> {
     let deadline = Instant::now() + Duration::from_secs(120);
     let origin = redirect.trim_end_matches("/callback");
+
     while let Some(request) = server
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .map_err(|_| "Could not read the sign-in response.")?
     {
         let callback = format!("{origin}{}", request.url());
+
         let result = if request.method() == &Method::Get {
             callback_code(&callback, redirect, state)
         } else {
@@ -100,14 +108,17 @@ fn receive_code(server: Server, redirect: &str, state: &str) -> Result<String, &
             Some(Err(_)) => (200, "Sign-in was canceled. You can try again in Kournal."),
             None => (404, "No matching sign-in request."),
         };
+
         let _ = request.respond(
             Response::from_string(message)
                 .with_status_code(status)
                 .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap()),
         );
+
         if let Some(result) = result {
             return result;
         }
+
         if Instant::now() >= deadline {
             break;
         }
@@ -121,6 +132,7 @@ fn callback_code(
     expected_state: &str,
 ) -> Option<Result<String, &'static str>> {
     let mut url = Url::parse(callback).ok()?;
+
     let mut state = None;
     let mut code = None;
     let mut denied = false;
@@ -133,11 +145,14 @@ fn callback_code(
             _ => (),
         }
     }
+
     if state.as_deref() != Some(expected_state) {
         return None;
     }
+
     let code = code.map(|value| value.into_owned());
     url.set_query(None);
+
     if url.as_str() != redirect {
         return None;
     }

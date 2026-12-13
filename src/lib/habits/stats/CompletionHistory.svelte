@@ -26,6 +26,7 @@
         return monthStart(day, shift);
       case 'Yearly': {
         const month = Number(formatDate(day, { month: 'numeric' })) - 1;
+
         return monthStart(day, shift * 12 - month);
       }
     }
@@ -33,6 +34,7 @@
 
   function bucketLabel(start: number) {
     if (interval === 'Yearly') return formatDate(start, { year: 'numeric' });
+
     if (interval === 'Monthly')
       return formatDate(start, { month: 'short', year: '2-digit' });
     return formatDate(start, { month: 'short', day: 'numeric' });
@@ -40,9 +42,11 @@
 
   const buckets = $derived.by(() => {
     if (first === undefined) return [];
+
     return Array.from({ length: periodCount }, (_, index) => {
       const start = boundary(last, -index);
       const end = Math.min(boundary(last, -index + 1) - 1, last);
+
       return {
         start,
         end,
@@ -118,8 +122,10 @@
         {/each}
       </div>
     </div>
-    {#if active}<p class="mt-3 text-xs text-muted">
+    {#if active}
+      <p class="mt-3 text-xs text-muted">
         {formatDate(active.start)} – {formatDate(active.end)} · {active.count}
-      </p>{/if}
+      </p>
+    {/if}
   {/if}
 </section>

@@ -1,5 +1,6 @@
 <script lang="ts">
   let { initialView }: { initialView: 'year' | 'life' } = $props();
+
   import { onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { getJournal } from '$lib/habits/journal';
@@ -40,6 +41,7 @@
   const yearMaxHabitScale = 0.75;
   const filterDuration = 240;
   const view = $derived(initialView);
+
   type Point = { x: number; y: number };
 
   let canvas = $state<HTMLCanvasElement>();
@@ -63,6 +65,7 @@
   let palette = $state({ ink: '', unknown: '' });
   let selectedDay = $state<number>();
   let hiddenHabits = $state(new Set<string>());
+
   type HabitSnapshot = { days: Map<number, Habit[]>; total: number };
   type WeightedSnapshot = { snapshot: HabitSnapshot; weight: number };
   let filterTransition: { from: WeightedSnapshot[]; start: number } | undefined;
@@ -105,6 +108,7 @@
         ? index % daysInGrid
         : Math.floor(index / monthsInYear);
       const date = yearMonths[month] + day;
+
       return date < (yearMonths[month + 1] ?? nextYearStart) ? date : undefined;
     })
   );
@@ -138,9 +142,11 @@
   const homeCellPitch = recordedCircleRadius * 2;
   const columns = $derived.by(() => {
     if (view === 'year') return yearLandscape ? daysInGrid : monthsInYear;
+
     if (availableWidth <= 0 || availableHeight <= 0) return 1;
 
     const preferred = Math.max(1, Math.floor(availableWidth / homeCellPitch));
+
     if (Math.ceil(units / preferred) * homeCellPitch <= availableHeight)
       return Math.min(units, preferred);
 
@@ -152,6 +158,7 @@
       );
     const floor = Math.max(1, Math.min(units, Math.floor(balanced)));
     const ceil = Math.min(units, floor + 1);
+
     return fit(floor) >= fit(ceil) ? floor : ceil;
   });
   const rows = $derived(Math.ceil(units / columns));
@@ -201,26 +208,31 @@
     for (const habit of activeHabits) {
       for (const [key, status] of Object.entries(habit.records)) {
         if (status !== 'done' || !key.startsWith(`${year}-`)) continue;
+
         const date = dayNumber(key);
         const completed = days.get(date);
         if (completed) completed.push(habit);
         else days.set(date, [habit]);
       }
     }
+
     return { days, total: activeHabits.length };
   });
 
   function snapshotWeights(time: number): WeightedSnapshot[] {
     const target = { snapshot: habitSnapshot, weight: 1 };
+
     if (!filterTransition || reducedMotion.current) return [target];
 
     const progress = Math.max(
       0,
       Math.min(1, (time - filterTransition.start) / filterDuration)
     );
+
     if (progress >= 1) return [target];
 
     const eased = progress ** 2 * (3 - 2 * progress);
+
     return [
       ...filterTransition.from
         .map(({ snapshot, weight }) => ({
@@ -234,10 +246,12 @@
 
   function toggleHabit(id: string) {
     const time = performance.now();
+
     filterTransition = reducedMotion.current
       ? undefined
       : { from: snapshotWeights(time), start: time };
     const next = new Set(hiddenHabits);
+
     if (!next.delete(id)) next.add(id);
     hiddenHabits = next;
     requestDraw();
@@ -257,8 +271,11 @@
 
   function habitScaleBonus(snapshot: HabitSnapshot, date: number) {
     if (date > today) return unknownDefaultScale;
+
     if (snapshot.total === 0) return yearMaxHabitScale;
+
     const proportion = (snapshot.days.get(date)?.length ?? 0) / snapshot.total;
+
     return (
       yearMinHabitScale + (yearMaxHabitScale - yearMinHabitScale) * proportion
     );
@@ -266,6 +283,7 @@
 
   function dayBaseScale(snapshots: WeightedSnapshot[], date: number) {
     if (view === 'life') return dotScale(Infinity, date > today);
+
     return snapshots.reduce(
       (sum, { snapshot, weight }) =>
         sum + habitScaleBonus(snapshot, date) * weight,
@@ -279,6 +297,7 @@
   }
 
   // The grid itself is the spatial index. Intersect each row's band with the sweep.
+
   function addNearbyDays(
     days: Set<number>,
     start: Point,
@@ -300,7 +319,9 @@
       const y = (row + 0.5) * cell;
       const minY = y - reach;
       const maxY = y + reach;
+
       if (dy === 0 && (start.y < minY || start.y > maxY)) continue;
+
       const first =
         dy === 0 ? 0 : Math.max(0, ((dy > 0 ? minY : maxY) - start.y) / dy);
       const last =
@@ -317,8 +338,10 @@
         columns - 1,
         Math.floor((Math.max(firstX, lastX) + reach) / cell)
       );
+
       for (let column = from; column <= to; column++) {
         const day = row * columns + column;
+
         if (day < units) days.add(day);
       }
     }
@@ -345,12 +368,14 @@
     if (habits.length === 1) return habitColors[habits[0].color];
 
     const gradient = context.createLinearGradient(x - radius, y, x + radius, y);
+
     habits.forEach((habit, index) => {
       gradient.addColorStop(
         (index + 0.5) / habits.length,
         habitColors[habit.color]
       );
     });
+
     return gradient;
   }
 
@@ -385,8 +410,10 @@
       Math.PI * 2
     );
     let totalWeight = 0;
+
     for (const { snapshot, weight } of snapshots) {
       if (!weight) continue;
+
       totalWeight += weight;
       const habits = snapshot.days.get(date);
       const paint = habits
@@ -425,18 +452,23 @@
 
   function cacheRestingDots() {
     const layer = document.createElement('canvas');
+
     layer.width = bitmapWidth;
     layer.height = bitmapHeight;
     const context = layer.getContext('2d');
+
     if (!context) return;
 
     setGridTransform(context);
     const paths = [new Path2D(), new Path2D()];
     const knownRadius = dotRadius * dotScale(Infinity, false);
     const unknownRadius = dotRadius * dotScale(Infinity, true);
+
     for (let day = 0; day < units; day++) {
       const date = dateAt(day);
+
       if (date === undefined) continue;
+
       const unknown = date > today;
       const x = ((day % columns) + 0.5) * cell;
       const y = (Math.floor(day / columns) + 0.5) * cell;
@@ -444,17 +476,21 @@
         dotRadius *
         dayBaseScale([{ snapshot: habitSnapshot, weight: 1 }], date);
       const habits = habitSnapshot.days.get(date);
+
       if (habits) drawHabitDot(context, habits, x, y, radius);
       else addDot(paths[Number(unknown)], x, y, radius);
     }
     drawDots(context, paths);
+
     return layer;
   }
 
   function draw(time: number) {
     animationFrame = undefined;
     const surface = canvas;
+
     if (!surface || !cell || !bitmapWidth || !bitmapHeight) return;
+
     if (surface.width !== bitmapWidth) surface.width = bitmapWidth;
     if (surface.height !== bitmapHeight) surface.height = bitmapHeight;
 
@@ -484,6 +520,7 @@
         ? selectedReleaseDuration
         : selectedPressDuration;
       if (time - press.start < duration) moving = true;
+
       else if (press.releasing) press = undefined;
     }
 
@@ -491,12 +528,14 @@
       let targetX = 0;
       let targetY = 0;
       let elapsed = delta;
+
       if (start) {
         const along = (x - start.x) * directionX + (y - start.y) * directionY;
         const closest = Math.min(pathLength, Math.max(0, along));
         let dx = x - (start.x + directionX * closest);
         let dy = y - (start.y + directionY * closest);
         const distance = Math.hypot(dx, dy);
+
         if (distance < repulsionReachPx) {
           const proximity = 1 - distance / repulsionReachPx;
           const force = repulsionForcePx * proximity ** 2 * (3 - 2 * proximity);
@@ -506,6 +545,7 @@
             const side =
               directionX < 0 || (directionX === 0 && directionY < 0) ? -1 : 1;
             dx = -directionY * side;
+
             dy = directionX * side;
             targetX = dx * force;
             targetY = dy * force;
@@ -519,8 +559,10 @@
       }
 
       let offset = offsets.get(index);
+
       if (!offset) {
         if (!targetX && !targetY) return;
+
         offset = { x: 0, y: 0, vx: 0, vy: 0 };
         offsets.set(index, offset);
       }
@@ -535,12 +577,15 @@
         0.02
       ) {
         moving = true;
+
         return offset;
       }
       if (!targetX && !targetY) {
         offsets.delete(index);
+
         return;
       }
+
       return offset;
     }
 
@@ -589,6 +634,7 @@
 
     const context = surface.getContext('2d');
     if (!context || !restingDots) return;
+
     const snapshots = snapshotWeights(time);
     const filtering = snapshots.length > 1;
     if (filtering) moving = true;
@@ -607,8 +653,10 @@
     const radius = dotRadius;
     for (const day of days) {
       if (day >= units) continue;
+
       const date = dateAt(day);
       if (date === undefined) continue;
+
       const x = ((day % columns) + 0.5) * cell;
       const y = (Math.floor(day / columns) + 0.5) * cell;
       const offset = offsetFor(day, x, y);
@@ -677,8 +725,10 @@
 
   onMount(() => {
     const root = document.documentElement;
+
     function readTheme() {
       const style = getComputedStyle(root);
+
       palette = {
         ink: style.getPropertyValue('--ink'),
         unknown: style.getPropertyValue('--unknown')
@@ -686,7 +736,9 @@
     }
     readTheme();
     const observer = new MutationObserver(readTheme);
+
     observer.observe(root, { attributeFilter: ['data-theme'] });
+
     return () => observer.disconnect();
   });
 
@@ -713,6 +765,7 @@
       restingDots = cacheRestingDots();
       untrack(() => draw(performance.now()));
     }
+
     return () => {
       if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
       animationFrame = undefined;
@@ -721,7 +774,9 @@
 
   function point(event: PointerEvent) {
     const bounds = canvas?.getBoundingClientRect();
+
     if (!bounds || !cell) return;
+
     return {
       x: event.clientX - bounds.left - bleedX - paddingX,
       y: event.clientY - bounds.top - bleedY - paddingY
@@ -746,10 +801,12 @@
       if (row >= 0 && row < rows && x >= -labelSize && x < 0)
         return units + columns + row;
     }
+
     const inGrid = column >= 0 && column < columns && row >= 0 && row < rows;
     const day = inGrid ? row * columns + column : undefined;
     if (view === 'life') {
       if (day !== undefined && day < units) return day;
+
       return;
     }
     if (x < 0 || x >= mapWidth || y < 0 || y >= height) return;
@@ -759,30 +816,40 @@
     const snapshots = snapshotWeights(time);
     let closest: number | undefined;
     let closestDistance = Infinity;
+
     for (const index of candidates) {
       const date = dateAt(index);
+
       if (date === undefined) continue;
+
       const offset = offsets.get(index);
       const centerX = ((index % columns) + 0.5) * cell + (offset?.x ?? 0);
       const centerY =
         (Math.floor(index / columns) + 0.5) * cell + (offset?.y ?? 0);
       const distance = Math.hypot(x - centerX, y - centerY);
+
       if (distance < closestDistance) {
         closest = index;
         closestDistance = distance;
       }
     }
+
     return closest;
   }
 
   function pressScaleAt(time: number) {
     if (!press) return 1;
+
     const elapsed = Math.max(0, time - press.start);
+
     if (press.releasing) {
       if (elapsed >= selectedReleaseDuration) return 1;
+
       return 1 + (press.from - 1) * springResponse(elapsed / 1000);
     }
+
     const progress = Math.min(1, elapsed / selectedPressDuration);
+
     return (
       press.from +
       (selectedPressScale - press.from) * selectedPressProgress(progress)
@@ -791,7 +858,9 @@
 
   function releaseScale() {
     if (!press || press.releasing) return;
+
     const time = performance.now();
+
     press = {
       ...press,
       start: time,
@@ -806,8 +875,11 @@
     )
       return;
     const position = point(event);
+
     if (!position) return;
+
     const previous = pointer;
+
     pointer = position;
     if (
       gesture &&
@@ -842,11 +914,17 @@
 
   function startPress(event: PointerEvent) {
     if (gesture || !event.isPrimary || event.button !== 0) return;
+
     const target = event.target instanceof Element ? event.target : undefined;
+
     if (target?.closest('.habit-name')) return;
+
     const position = point(event);
+
     if (!position) return;
+
     const inSurface = target?.closest('.map-surface');
+
     if (
       !inSurface &&
       event.pointerType === 'touch' &&
@@ -879,7 +957,9 @@
 
   function endPress(event: PointerEvent) {
     if (!gesture || gesture.id !== event.pointerId) return;
+
     const position = point(event);
+
     if (
       event.type === 'pointerup' &&
       !gesture.dragging &&
@@ -892,6 +972,7 @@
           ? gesture.index
           : undefined;
       if (view === 'year') selectedDay = day === selectedDay ? undefined : day;
+
       else if (day !== undefined) selectedDay = day;
     }
     if (
@@ -1066,12 +1147,15 @@
     flex-direction: column;
     min-block-size: 12rem;
   }
+
   .year-view {
     min-block-size: 32rem;
   }
+
   .year-landscape {
     min-block-size: 17rem;
   }
+
   .timeline-layout {
     display: grid;
     flex: 1;
@@ -1082,15 +1166,18 @@
     min-width: 0;
     width: 100%;
   }
+
   .year-heading {
     width: 100%;
     min-width: 0;
   }
+
   .year-view .timeline-layout {
     display: flex;
     justify-content: center;
     gap: 0;
   }
+
   .year-view .year-heading {
     flex: 0 0 clamp(7rem, 24vw, 14rem);
     align-self: flex-start;
@@ -1099,10 +1186,12 @@
     overflow: auto;
     padding: 0 0.125rem 0.125rem;
   }
+
   .year-view .heading-line {
     flex-direction: column;
     gap: 0.75rem;
   }
+
   .year-map {
     display: grid;
     min-width: 0;
@@ -1110,10 +1199,12 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
+
   .year-view .year-map {
     order: -1;
     flex: 0 1 var(--year-map-width);
   }
+
   .heading-line {
     display: flex;
     flex-wrap: wrap;
@@ -1122,6 +1213,7 @@
     justify-content: space-between;
     gap: 1rem;
   }
+
   .heading-copy {
     display: flex;
     min-width: 0;
@@ -1129,34 +1221,42 @@
     align-items: flex-start;
     gap: 0.25rem;
   }
+
   .year-heading h1 {
     flex: none;
     overflow-wrap: anywhere;
   }
+
   .year-heading p {
     min-width: 0;
     line-height: 1.35;
   }
+
   .heading-summary {
     margin: 0;
   }
+
   .range-note {
     color: var(--muted);
   }
+
   .selected-date {
     margin-inline-start: auto;
     padding-top: 0.125rem;
     text-align: right;
   }
+
   .year-view .selected-date {
     width: 100%;
     margin-inline-start: 0;
     text-align: left;
   }
+
   .habit-filters {
     display: flex;
     flex-direction: column;
   }
+
   .habit-name {
     display: inline-flex;
     min-height: 1.5rem;
@@ -1167,22 +1267,27 @@
     text-align: left;
     transition: color var(--motion-feedback);
   }
+
   .habit-name[aria-pressed='true']:hover,
   .habit-name[aria-pressed='true']:focus-visible {
     color: var(--habit-color);
   }
+
   .habit-name span:last-child {
     transition:
       transform var(--motion-feedback),
       color var(--motion-feedback);
   }
+
   .habit-name:hover span:last-child,
   .habit-name:focus-visible span:last-child {
     transform: translateX(0.25rem);
   }
+
   .habit-name[aria-pressed='false'] {
     color: var(--muted);
   }
+
   .habit-dot {
     flex: none;
     width: 0.5rem;
@@ -1191,9 +1296,11 @@
     background: var(--habit-color);
     transition: background-color var(--motion-feedback);
   }
+
   .habit-name[aria-pressed='false'] .habit-dot {
     background-color: var(--muted);
   }
+
   .year-grid {
     position: relative;
     display: grid;
@@ -1204,16 +1311,19 @@
     place-items: center;
     touch-action: none;
   }
+
   .map-surface {
     position: relative;
     user-select: none;
   }
+
   .year-view .map-surface {
     position: absolute;
     top: 50%;
     right: 0;
     transform: translateY(-50%);
   }
+
   .column-labels,
   .row-labels {
     position: absolute;
@@ -1224,15 +1334,18 @@
     font-size: min(0.75rem, calc(var(--cell) * 0.8));
     line-height: 1;
   }
+
   .column-labels {
     block-size: var(--label-size);
     grid-auto-flow: column;
     grid-auto-columns: var(--cell);
   }
+
   .row-labels {
     inline-size: var(--label-size);
     grid-auto-rows: var(--cell);
   }
+
   .day-labels {
     font-weight: bold;
   }

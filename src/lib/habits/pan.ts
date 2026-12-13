@@ -4,6 +4,7 @@ export function releaseVelocity(samples: Sample[]) {
   const first = samples[0],
     last = samples.at(-1);
   if (!first || !last || last.time <= first.time) return 0;
+
   return Math.max(
     -2.5,
     Math.min(2.5, (last.position - first.position) / (last.time - first.time))
@@ -41,6 +42,7 @@ export function pan(node: HTMLElement, options: PanOptions = {}) {
       return;
     let previous = performance.now(),
       position = node.scrollLeft;
+
     function step(time: number) {
       const elapsed = Math.min(time - previous, 32);
       previous = time;
@@ -60,6 +62,7 @@ export function pan(node: HTMLElement, options: PanOptions = {}) {
   function down(event: PointerEvent) {
     stop();
     if (event.pointerType !== 'mouse' || event.button !== 0) return;
+
     pointerId = event.pointerId;
     startX = event.clientX;
     startScroll = node.scrollLeft;
@@ -69,8 +72,11 @@ export function pan(node: HTMLElement, options: PanOptions = {}) {
 
   function move(event: PointerEvent) {
     if (pointerId !== event.pointerId) return;
+
     const distance = event.clientX - startX;
+
     if (Math.abs(distance) < 5 && !moved) return;
+
     moved = true;
     node.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -82,6 +88,7 @@ export function pan(node: HTMLElement, options: PanOptions = {}) {
 
   function up(event: PointerEvent) {
     if (pointerId !== event.pointerId) return;
+
     pointerId = undefined;
     if (moved) {
       if (
@@ -97,12 +104,14 @@ export function pan(node: HTMLElement, options: PanOptions = {}) {
 
   function click(event: MouseEvent) {
     if (!suppressClick) return;
+
     event.preventDefault();
     event.stopPropagation();
   }
 
   function loadMoreIfNeeded() {
     if (fillPending || node.scrollWidth > node.clientWidth + 32) return;
+
     fillPending = true;
     current.onReachEnd?.();
     requestAnimationFrame(() => (fillPending = false));
@@ -115,6 +124,7 @@ export function pan(node: HTMLElement, options: PanOptions = {}) {
   }
 
   const resize = new ResizeObserver(loadMoreIfNeeded);
+
   resize.observe(node);
   if (node.firstElementChild instanceof HTMLElement)
     resize.observe(node.firstElementChild);

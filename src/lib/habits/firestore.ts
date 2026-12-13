@@ -20,11 +20,13 @@ import {
 
 function habitCollection(uid: string) {
   if (!firebaseApp) throw new Error('Firebase is not configured.');
+
   return collection(getFirestore(firebaseApp), 'users', uid, 'habits');
 }
 
 function preferenceDocument(uid: string) {
   if (!firebaseApp) throw new Error('Firebase is not configured.');
+
   return doc(
     getFirestore(firebaseApp),
     'users',
@@ -86,11 +88,14 @@ export async function writeHabit(uid: string, change: HabitChange) {
 
   if (change.type === 'create') {
     const { id, ...data } = change.habit;
+
     await setDoc(doc(habits, id), data);
+
     return;
   }
 
   const target = doc(habits, change.id);
+
   switch (change.type) {
     case 'edit':
       await updateDoc(target, change.details);
@@ -110,11 +115,13 @@ export async function writeHabit(uid: string, change: HabitChange) {
       break;
     case 'move': {
       const other = doc(habits, change.otherId);
+
       await runTransaction(habits.firestore, async (transaction) => {
         const [first, second] = await Promise.all([
           transaction.get(target),
           transaction.get(other)
         ]);
+
         if (!first.exists() || !second.exists())
           throw new Error('A habit is no longer available.');
         transaction.update(target, { order: second.get('order') });

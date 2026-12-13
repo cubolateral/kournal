@@ -25,8 +25,10 @@
 
   const stats = $derived(habitStatistics(habit, today));
   const last = $derived(dayNumber(today));
+
   function streakLabel(duration = 0) {
     if (stats.score === undefined) return '—';
+
     return duration + (duration === 1 ? ' day' : ' days');
   }
 </script>
@@ -40,11 +42,13 @@
   style:--mark-diameter={2 * recordedCircleRadius * recordedDefaultScale + 'px'}
 >
   <p class="page-subtitle mt-1">{frequencyLabel(habit)}</p>
-  {#if habit.description}<p
+  {#if habit.description}
+    <p
       class="mt-5 max-w-prose text-sm leading-relaxed whitespace-pre-wrap break-words"
     >
       {habit.description}
-    </p>{/if}
+    </p>
+  {/if}
   <dl class="mt-8 mb-9 flex flex-wrap gap-x-8 gap-y-2 text-xs">
     {#each [['Current streak', streakLabel(stats.current?.duration)], ['Longest streak', streakLabel(stats.streaks[0]?.duration)], ['Completions', stats.completions.length]] as [label, value] (label)}
       <div>

@@ -62,6 +62,7 @@ export function frequencyLabel(habit: HabitDetails) {
   if (habit.frequency !== 'custom') return frequencies[habit.frequency];
 
   const unit = habit.times === 1 ? 'time' : 'times';
+
   return habit.days === 1
     ? `${habit.times} ${unit} per day`
     : `${habit.times} ${unit} every ${habit.days} days`;
@@ -70,6 +71,7 @@ export function frequencyLabel(habit: HabitDetails) {
 export function dayKey(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
+
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
@@ -78,7 +80,9 @@ const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full' });
 
 export function recentDays(today: string, count: number, offset = 0) {
   const date = new Date(`${today}T12:00:00`);
+
   date.setDate(date.getDate() - offset);
+
   return Array.from({ length: count }, () => {
     const day = {
       key: dayKey(date),
@@ -86,13 +90,16 @@ export function recentDays(today: string, count: number, offset = 0) {
       weekday: weekday.format(date),
       label: fullDate.format(date)
     };
+
     date.setDate(date.getDate() - 1);
+
     return day;
   });
 }
 
 export function recordStatus(habit: Habit, day: string): Status {
   const status = habit.records[day];
+
   return status && Object.hasOwn(statuses, status) ? status : 'unknown';
 }
 
@@ -124,7 +131,9 @@ function goalTarget(habit: Habit) {
 
 function goalDayNumber(day: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+
   const date = Date.parse(`${day}T00:00:00Z`);
+
   if (
     !Number.isFinite(date) ||
     new Date(date).toISOString().slice(0, 10) !== day
@@ -135,11 +144,14 @@ function goalDayNumber(day: string) {
 
 function goalPeriodKey(habit: Habit, day: string) {
   const dayNumber = goalDayNumber(day);
+
   if (dayNumber === undefined) return undefined;
+
   if (habit.frequency === 'monthly') return `month:${day.slice(0, 7)}`;
 
   const weekday = new Date(dayNumber * millisecondsPerDay).getUTCDay();
   const mondayOffset = (weekday + 6) % 7;
+
   return `week:${dayNumber - mondayOffset}`;
 }
 
@@ -167,17 +179,23 @@ export function habitGoalProgress(habit: Habit, today: string) {
 
 export function automaticCompletionDays(habit: Habit, days: string[]) {
   const completed = new Map<string, number>();
+
   for (const [day, status] of Object.entries(habit.records)) {
     if (status !== 'done') continue;
+
     const period = goalPeriodKey(habit, day);
+
     if (period) completed.set(period, (completed.get(period) ?? 0) + 1);
   }
 
   const target = goalTarget(habit);
+
   return new Set(
     days.filter((day) => {
       if (recordStatus(habit, day) !== 'unknown') return false;
+
       const period = goalPeriodKey(habit, day);
+
       return period !== undefined && (completed.get(period) ?? 0) >= target;
     })
   );
@@ -194,6 +212,7 @@ export function applyHabitChange(
   change: HabitChange
 ): Habit[] {
   if (change.type === 'create') return [...habits, change.habit];
+
   if (change.type === 'delete')
     return habits.filter((habit) => habit.id !== change.id);
 
@@ -204,23 +223,29 @@ export function applyHabitChange(
 
     return habits.map((habit) => {
       if (habit.id === first.id) return { ...habit, order: second.order };
+
       if (habit.id === second.id) return { ...habit, order: first.order };
+
       return habit;
     });
   }
 
   return habits.map((habit) => {
     if (habit.id !== change.id) return habit;
+
     if (change.type === 'edit') return { ...habit, ...change.details };
+
     if (change.type === 'archive')
       return { ...habit, archived: change.archived };
 
     const records = { ...habit.records };
+
     if (change.status === 'unknown') {
       delete records[change.day];
     } else {
       records[change.day] = change.status;
     }
+
     return { ...habit, records };
   });
 }
@@ -266,8 +291,10 @@ export function sampleHabits(today: string): Habit[] {
 
   return samples.map(({ name, frequency, pattern, ...sample }, index) => {
     const records: Habit['records'] = {};
+
     days.forEach(({ key }, dayIndex) => {
       const mark = pattern[dayIndex];
+
       if (dayIndex < pattern.length) {
         if (mark === 'd' || mark === 'm' || mark === 's')
           records[key] = marks[mark];
@@ -278,11 +305,13 @@ export function sampleHabits(today: string): Habit[] {
       const daySeed = Number(key.replaceAll('-', ''));
       const dayHash = Math.imul(daySeed ^ (daySeed >>> 16), 0x45d9f3b);
       const dayRoll = ((dayHash ^ (dayHash >>> 16)) >>> 0) % 100;
+
       if (dayRoll >= 50) return;
 
       const seed = daySeed * samples.length + index;
       const mixed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
       const roll = ((mixed ^ (mixed >>> 16)) >>> 0) % 100;
+
       if (index === dayRoll % samples.length || roll < completionRates[index])
         records[key] = 'done';
       else if (roll < 90) records[key] = 'missed';

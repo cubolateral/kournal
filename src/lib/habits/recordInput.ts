@@ -27,6 +27,7 @@ export function createRecordInput(
 
   function cancel() {
     if (!gesture) return;
+
     gesture = undefined;
     renderer.release();
   }
@@ -39,9 +40,11 @@ export function createRecordInput(
   return {
     start(event: PointerEvent) {
       if (gesture || !event.isPrimary || event.button !== 0) return;
+
       const point = position(event);
       const target = point && hit(point);
       if (!point || !target) return;
+
       gesture = {
         pointerId: event.pointerId,
         origin: point,
@@ -53,6 +56,7 @@ export function createRecordInput(
     },
     move(event: PointerEvent) {
       if (!event.isPrimary) return;
+
       const point = position(event);
       if (
         gesture?.pointerId === event.pointerId &&
@@ -71,6 +75,7 @@ export function createRecordInput(
     },
     end(event: PointerEvent) {
       if (gesture?.pointerId !== event.pointerId) return;
+
       const { target, origin, started } = gesture;
       const point = position(event);
       const released = point && hit(point);
@@ -109,15 +114,20 @@ export function createRecordEdits(
       const change = { habitId: habit.id, day, before, status };
       pending.set(id, change);
       const saved = await save({ type: 'record', id: habit.id, day, status });
+
       if (!saved && pending.get(id) === change) pending.delete(id);
     },
     observe(findHabit: (id: string) => Habit | undefined) {
       // Firestore reflects local writes before the server acknowledges them.
       for (const [id, change] of pending) {
         const habit = findHabit(change.habitId);
+
         if (!habit) continue;
+
         const status = recordStatus(habit, change.day);
+
         if (status === change.before) continue;
+
         change.before = status;
         if (status === change.status) pending.delete(id);
         ripple(id);

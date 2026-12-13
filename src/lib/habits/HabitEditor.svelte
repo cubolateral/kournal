@@ -51,12 +51,15 @@
     if (busy) return;
 
     const title = name.trim();
+
     if (!title) {
       error = 'Enter a habit name.';
+
       return;
     }
     if (frequency === 'custom' && (!times || !days || times > days)) {
       error = 'Enter a frequency between one time and once per day.';
+
       return;
     }
 
@@ -70,6 +73,7 @@
       times: frequency === 'custom' ? (times ?? 1) : 1,
       days: frequency === 'custom' ? (days ?? 1) : 1
     });
+
     busy = false;
     if (saved) dialog.close();
     else error = 'Could not save this habit. Try again.';
@@ -183,7 +187,9 @@
       </div>
     {/if}
 
-    {#if error}<p class="text-sm text-missed" role="alert">{error}</p>{/if}
+    {#if error}
+      <p class="text-sm text-missed" role="alert">{error}</p>
+    {/if}
 
     <div class="flex justify-end gap-2 pt-1">
       <button

@@ -31,6 +31,7 @@
     white-space: nowrap;
     transition: color var(--motion-feedback);
   }
+
   .plot {
     display: flex;
     height: clamp(11rem, 18vw, 18rem);
@@ -38,6 +39,7 @@
     align-items: end;
     justify-content: center;
   }
+
   .bar {
     position: relative;
     width: var(--mark-diameter);
@@ -48,11 +50,14 @@
       background-color var(--motion-feedback),
       opacity var(--motion-feedback);
   }
+
   @starting-style {
+
     .bar {
       opacity: 0;
     }
   }
+
   .value {
     position: absolute;
     bottom: 100%;
@@ -61,12 +66,15 @@
     padding-bottom: 0.2rem;
     color: var(--muted);
   }
+
   .highlight {
     color: var(--ink);
   }
+
   .highlight .bar {
     background: var(--habit-color);
   }
+
   .highlight .value {
     color: var(--ink);
   }

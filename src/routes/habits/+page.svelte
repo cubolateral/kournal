@@ -39,7 +39,9 @@
   .habit-detail {
     transition: opacity var(--motion-settle);
   }
+
   @starting-style {
+
     .habit-detail {
       opacity: 0;
     }

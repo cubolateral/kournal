@@ -11,33 +11,43 @@
   let { scores, last }: { scores: ScorePoint[]; last: number } = $props();
   let range = $state(0);
   let selected = $state<number>();
+
   let width = $state(320);
+  let height = $state(200);
   let drag: { id: number; x: number; y: number } | undefined;
+
   const bend = new Spring(0, { stiffness: 0.16, damping: 0.78 });
   const bendCenter = new Spring(0, { stiffness: 0.28, damping: 0.82 });
+
   const first = $derived(scores[0]?.day ?? last);
   const start = $derived(range ? Math.max(first, last - range + 1) : first);
   const day = $derived(Math.max(start, Math.min(last, selected ?? last)));
   const reading = $derived(scores.findLast((p) => p.day <= day)?.score);
-  let height = $state(200);
+
   const ranges = [
     { value: 30, label: '30d' },
     { value: 90, label: '90d' },
     { value: 365, label: '1y' },
     { value: 0, label: 'All time' }
   ];
+
   function x(day: number) {
     return 4 + ((width - 8) * (day - start)) / Math.max(1, last - start);
   }
+
   const points = $derived.by(() => {
     if (!scores.length) return [];
+
     const visible = [
       { day: start, score: scores.findLast((p) => p.day <= start)!.score },
       ...scores.filter((p) => p.day > start)
     ];
+
     if (visible.at(-1)!.day < last)
       visible.push({ day: last, score: scores.at(-1)!.score });
+
     const samples: { x: number; y: number }[] = [];
+
     for (let i = 0; i < visible.length; i++) {
       const a = visible[i],
         b = visible[i + 1];
@@ -53,13 +63,17 @@
         });
       }
     }
+
     return samples;
   });
+
   function bentY(point: { x: number; y: number }) {
     const reach = width * (0.07 + (Math.abs(bend.current) / height) * 0.25);
+
     const distance = (point.x - bendCenter.current) / reach;
     const pull = bend.current * Math.exp(-distance * distance);
     const room = pull < 0 ? point.y + 16 : height - point.y + 16;
+
     return point.y + room * Math.tanh(pull / room);
   }
 
@@ -69,39 +83,56 @@
 
   function inspect(event: PointerEvent) {
     const box = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
+
     const fraction = Math.max(
       0,
       Math.min(1, (event.clientX - box.left - 4) / Math.max(1, width - 8))
     );
+
     selected = start + Math.round(fraction * (last - start));
+
     return 4 + fraction * Math.max(0, width - 8);
   }
+
   function down(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0) return;
+
     (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+
     void bendCenter.set(inspect(event), { instant: true });
   }
+
   function move(event: PointerEvent) {
     if (drag?.id !== event.pointerId) return;
+
     const center = inspect(event);
+
     if (prefersReducedMotion.current) return;
+
     bendCenter.target = center;
     const pull =
       (event.clientY - drag.y) * 0.85 +
       ((event.clientX - drag.x) / width) * height * 0.24;
     const limit = height * 0.4;
+
     bend.target = limit * Math.tanh(pull / limit);
   }
+
   function release(event: PointerEvent) {
     if (drag?.id !== event.pointerId) return;
+
     drag = undefined;
     bend.target = 0;
   }
+
   function changeLabel(days: number) {
     const delta = scoreChange(scores, last - days);
+
     if (delta === undefined) return '—';
+
     const points = Math.round(delta * 1000) / 10;
+
     return (points > 0 ? '+' : '') + points + ' pp';
   }
 </script>
@@ -127,9 +158,9 @@
       <div
         class="flex flex-col justify-between py-[2px] text-right text-xs leading-3 text-muted"
       >
-        {#each [100, 75, 50, 25, 0] as level (level)}<span>
-            {level}%
-          </span>{/each}
+        {#each [100, 75, 50, 25, 0] as level (level)}
+          <span>{level}%</span>
+        {/each}
       </div>
       <div
         class="min-w-0 flex-1 h-[clamp(13rem,23vw,22rem)]"
@@ -148,26 +179,32 @@
           onpointercancel={release}
           onlostpointercapture={release}
         >
-          {#key range}<g class="trace">
-              {#if points.length === 1}<circle
+          {#key range}
+            <g class="trace">
+              {#if points.length === 1}
+                <circle
                   cx={points[0].x}
                   cy={bentY(points[0])}
                   r="2"
                   fill="var(--habit-color)"
                 />
-              {:else}<polyline
+              {:else}
+                <polyline
                   points={path}
                   stroke="var(--habit-color)"
                   fill="none"
                   stroke-width="2.8"
                   stroke-linejoin="round"
                   stroke-linecap="round"
-                />{/if}
-            </g>{/key}
+                />
+              {/if}
+            </g>
+          {/key}
         </svg>
       </div>
     </div>
-    {#if start < last}<input
+    {#if start < last}
+      <input
         class="sr-only focus:not-sr-only focus:w-full"
         style:accent-color="var(--habit-color)"
         type="range"
@@ -177,20 +214,25 @@
         max={last}
         value={day}
         oninput={(e) => (selected = e.currentTarget.valueAsNumber)}
-      />{/if}
+      />
+    {/if}
     <p class="flex flex-wrap gap-x-6 text-xs text-muted">
       <span>30-day change · {changeLabel(30)}</span><span>
         1-year change · {changeLabel(365)}
       </span>
     </p>
-  {:else}<p class="mt-2 text-xs text-muted">No score yet.</p>{/if}
+  {:else}
+    <p class="mt-2 text-xs text-muted">No score yet.</p>
+  {/if}
 </section>
 
 <style>
   .trace {
     transition: opacity var(--motion-settle);
   }
+
   @starting-style {
+
     .trace {
       opacity: 0;
     }

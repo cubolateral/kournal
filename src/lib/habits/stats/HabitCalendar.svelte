@@ -38,7 +38,9 @@
   const journal = getJournal();
   onMount(async () => {
     const savedLeft = journal.historyScroll(habit.id);
+
     if (!savedLeft) return;
+
     left = savedLeft;
     await tick();
     if (viewport) viewport.scrollLeft = savedLeft;
@@ -70,6 +72,7 @@
   const lastColumn = $derived(Math.ceil((left + width) / pitch));
   const weeks = $derived.by(() => {
     if (!Number.isFinite(monday)) return [];
+
     return Array.from({ length: lastColumn - firstColumn + 1 }, (_, index) => {
       const column = firstColumn + index;
       const week = monday - column * 7;
@@ -92,6 +95,7 @@
     position,
     (point) => {
       const day = dateAt(point);
+
       return day === undefined ? undefined : { habit, day: dateKey(day) };
     },
     edits.cycle
@@ -104,11 +108,13 @@
   );
   $effect(() => {
     const currentHabit = habit;
+
     edits.observe(() => currentHabit);
   });
 
   $effect(() => {
     if (!canvas || !width || !palette.page) return;
+
     const marks: RecordMark[] = [];
     const labels: {
       x: number;
@@ -122,6 +128,7 @@
     );
     for (const { column, week, number, month } of weeks) {
       const x = (column + 1.5) * pitch - left;
+
       labels.push({
         x,
         month,
@@ -177,7 +184,9 @@
 
   function position(event: PointerEvent): Point | undefined {
     const bounds = canvas?.getBoundingClientRect();
+
     if (!bounds) return;
+
     const x = event.clientX - bounds.left,
       y = event.clientY - bounds.top;
     if (x >= 0 && x < width && y >= 0 && y < height) return { x, y };
@@ -185,6 +194,7 @@
 
   function dateAt(point: Point) {
     if (point.x < pitch || point.y < headerHeight) return;
+
     const column = Math.floor((point.x + left - pitch) / pitch);
     const day =
       monday - column * 7 + Math.floor((point.y - headerHeight) / pitch);

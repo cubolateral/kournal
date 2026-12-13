@@ -37,6 +37,7 @@ export function googleSignInConfigured() {
 export async function signInWithGoogle(auth: Auth) {
   if (desktop) {
     const idToken = await invoke<string>('google_sign_in');
+
     await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
   } else {
     await signInWithPopup(auth, new GoogleAuthProvider());

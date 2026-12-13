@@ -40,9 +40,11 @@ function schedule(habit: Habit, day: number, anchor: number) {
       ? [habit.times, habit.days]
       : presets[habit.frequency];
   if (goal === days) return { start: day, end: day, goal: 1 };
+
   if (habit.frequency === 'monthly') {
     return { start: monthStart(day), end: monthStart(day, 1) - 1, goal };
   }
+
   const start =
     habit.frequency === 'custom' || habit.frequency === 'alternate'
       ? day - ((day - anchor) % days)
@@ -60,8 +62,11 @@ export function habitStatistics(habit: Habit, today: string) {
   const records = Object.entries(habit.records)
     .flatMap(([key, status]) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return [];
+
       const day = dayNumber(key);
+
       if (!(day <= last) || dateKey(day) !== key) return [];
+
       return status === 'done' || status === 'missed' || status === 'skipped'
         ? [{ day, status }]
         : [];
@@ -88,6 +93,7 @@ export function habitStatistics(habit: Habit, today: string) {
 
   function finishPeriod() {
     if (!period) return;
+
     const length = period.end - period.start + 1;
     const goal = Math.min(period.goal, length - period.skipped);
     if (period.firstDone !== undefined && period.done >= goal) {
@@ -109,10 +115,13 @@ export function habitStatistics(habit: Habit, today: string) {
 
   for (const { day, status } of records) {
     if (anchor === undefined || day < anchor) continue;
+
     if (!period || day > period.end) {
       const previousEnd = period?.end;
+
       finishPeriod();
       const next = schedule(habit, day, anchor);
+
       if (previousEnd !== undefined && next.start > previousEnd + 1)
         closeStreak();
       period = { ...next, done: 0, missed: 0, skipped: 0 };
@@ -127,6 +136,7 @@ export function habitStatistics(habit: Habit, today: string) {
       period.firstDone ??= day;
       period.lastDone = day;
       if (++period.done > period.goal) continue;
+
       score += (1 - score) * weight;
     } else {
       // A recorded miss costs a target slot only after the period's spare days run out.
@@ -160,6 +170,7 @@ export function habitStatistics(habit: Habit, today: string) {
 
 export function scoreChange(scores: ScorePoint[], since: number) {
   const baseline = scores.findLast(({ day }) => day <= since);
+
   return baseline && scores.at(-1)!.score - baseline.score;
 }
 
@@ -174,6 +185,8 @@ export function percent(score: number | undefined) {
 
 export function monthStart(day: number, offset = 0) {
   const date = new Date(day * dayMs);
+
   date.setUTCMonth(date.getUTCMonth() + offset, 1);
+
   return date.getTime() / dayMs;
 }

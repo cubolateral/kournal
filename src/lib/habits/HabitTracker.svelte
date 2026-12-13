@@ -85,11 +85,15 @@
 
   async function saveTitle() {
     if (!editingTitle || titleSaving) return;
+
     const nextTitle = titleDraft.trim() || 'Habits';
+
     editingTitle = false;
     if (nextTitle === title) return;
+
     titleSaving = true;
     const saved = await onRenameTitle(nextTitle);
+
     titleSaving = false;
     if (!saved) titleDraft = title;
   }
@@ -101,6 +105,7 @@
 
     moving = true;
     const step = from < to ? 1 : -1;
+
     try {
       for (
         let index = from + step;
@@ -124,6 +129,7 @@
   function canMove(habit: Habit, direction: -1 | 1) {
     const index = visible.findIndex((entry) => entry.id === habit.id);
     const other = visible[index + direction];
+
     return (
       !sortByName && !moving && index >= 0 && other?.archived === habit.archived
     );
@@ -131,9 +137,11 @@
 
   async function move(habit: Habit, direction: -1 | 1) {
     if (!canMove(habit, direction)) return;
+
     const other =
       visible[visible.findIndex((entry) => entry.id === habit.id) + direction];
     trackerMenu.close();
+
     moving = true;
     await onChange({ type: 'move', id: habit.id, otherId: other.id });
     moving = false;
@@ -144,6 +152,7 @@
       return onChange({ type: 'edit', id: editor.habit.id, details });
 
     const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+
     return onChange({
       type: 'create',
       habit: {
@@ -166,6 +175,7 @@
 
   async function removeHabit() {
     if (!deleting || deleteBusy) return;
+
     deleteBusy = true;
     deleteError = !(await onChange({ type: 'delete', id: deleting.id }));
     deleteBusy = false;
@@ -352,9 +362,11 @@
       <p class="text-sm">
         Delete <strong>{deleting.name}</strong> and its daily records?
       </p>
-      {#if deleteError}<p class="mt-3 text-sm text-missed" role="alert">
+      {#if deleteError}
+        <p class="mt-3 text-sm text-missed" role="alert">
           Could not delete this habit. Try again.
-        </p>{/if}
+        </p>
+      {/if}
       <div class="mt-5 flex justify-end gap-2">
         <button
           type="button"

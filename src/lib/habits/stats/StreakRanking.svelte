@@ -34,7 +34,9 @@
         </li>
       {/each}
     </ol>
-  {:else}<p class="mt-2 text-xs text-muted">No streaks yet.</p>{/if}
+  {:else}
+    <p class="mt-2 text-xs text-muted">No streaks yet.</p>
+  {/if}
 </section>
 
 <style>
@@ -46,7 +48,9 @@
       background-color var(--motion-feedback),
       scale var(--motion-settle);
   }
+
   @starting-style {
+
     .streak-bar {
       scale: 0.94 1;
     }
