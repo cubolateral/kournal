@@ -8,6 +8,7 @@
     createRecordCanvas,
     observeRecordPalette,
     recordPitch,
+    type RecordLabel,
     type RecordMark,
     type Point
   } from './recordCanvas';
@@ -81,6 +82,8 @@
   });
   const historyPage = 42;
   const columnBuffer = 8;
+  const overpullResistance = 0.55;
+  const maxOverpull = 64;
 
   let dayCount = $state(historyPage);
   let columnStart = $state(0);
@@ -102,7 +105,7 @@
   let rowBounds = $state<{ top: number; bottom: number }[]>([]);
   let keyboard = $state<{ habitId: string; column: number }>();
   let gridFocused = $state(false);
-  let unknownColor = $state('');
+  let palette = $state({ ink: '', muted: '', unknown: '' });
   const renderer = createRecordCanvas();
   const edits = createRecordEdits(
     (change) => onChange(change),
@@ -114,8 +117,7 @@
   let namePress:
     { pointerId: number; x: number; y: number; timer: number } | undefined;
   let heldName: HTMLAnchorElement | undefined;
-  let dragStart:
-    { x: number; scrollLeft: number; pointerId: number } | undefined;
+  let dragStart: { x: number; pointerId: number } | undefined;
   let panSamples: { position: number; time: number }[] = [];
   let panPosition = 0;
   let rowDrag = $state<RowDrag>();
@@ -126,9 +128,7 @@
   let habitWidth = $state(0);
   let visibleWidth = $state(0);
   let panFrame: number | undefined;
-  let overpulling = $state(false);
-  let overpullOffset = 0;
-  let overpullTimer: number | undefined;
+  let overpullOffset = $state(0);
 
   const days = $derived(
     today ? recentDays(today, columnEnd - columnStart, columnStart) : []
@@ -160,8 +160,8 @@
   );
 
   $effect(() =>
-    observeRecordPalette((palette) => {
-      unknownColor = palette.unknown;
+    observeRecordPalette((colors) => {
+      palette = colors;
     })
   );
   $effect(() => {
@@ -188,31 +188,69 @@
   });
 
   $effect(() => {
-    if (!canvas || !visibleWidth || !canvasHeight || !unknownColor) return;
+    if (!canvas || !visibleWidth || !canvasHeight || !palette.unknown) return;
 
     const marks: RecordMark[] = [];
-    const firstDay = Math.max(0, Math.floor(left / dayWidth) - columnStart);
+    const labels: RecordLabel[] = [];
+    const recordLeft = left - overpullOffset;
+    const firstDay = Math.max(
+      0,
+      Math.floor(recordLeft / dayWidth) - columnStart
+    );
     const lastDay = Math.min(
       days.length,
-      Math.ceil((left + visibleWidth) / dayWidth) - columnStart
+      Math.ceil((recordLeft + visibleWidth) / dayWidth) - columnStart
     );
+    const columns = days
+      .slice(firstDay, Math.max(firstDay, lastDay))
+      .map((day, index) => ({
+        day,
+        x: (columnStart + firstDay + index + 0.5) * dayWidth - recordLeft
+      }));
+
+    if (clipTop < bodyTop) {
+      const center = bodyTop / 2 - clipTop;
+
+      for (const { day, x } of columns) {
+        const edgeExempt = day.key === today;
+        const color = edgeExempt ? palette.ink : palette.muted;
+
+        labels.push(
+          {
+            x,
+            y: center - 10,
+            text: day.weekday,
+            color,
+            edgeExempt,
+            font: '12px Hack, monospace'
+          },
+          {
+            x,
+            y: center + 8,
+            text: String(day.number),
+            color,
+            edgeExempt,
+            font: 'bold 14px Hack, monospace'
+          }
+        );
+      }
+    }
 
     for (const [row, bounds] of rowBounds.entries()) {
-      if (bounds.bottom <= clipTop) continue;
+      if (bodyTop + bounds.bottom <= clipTop) continue;
 
-      if (bounds.top >= clipTop + canvasHeight) break;
+      if (bodyTop + bounds.top >= clipTop + canvasHeight) break;
 
       const habit = displayed[row];
 
       if (!habit) break;
 
-      const y = (bounds.top + bounds.bottom) / 2 - clipTop;
+      const y = bodyTop + (bounds.top + bounds.bottom) / 2 - clipTop;
       const automatic = automaticCompletionDays(
         habit,
-        days.slice(firstDay, lastDay).map(({ key }) => key)
+        columns.map(({ day }) => day.key)
       );
-      for (let index = firstDay; index < lastDay; index++) {
-        const day = days[index];
+      for (const { day, x } of columns) {
         const status = recordStatus(habit, day.key);
         const id = recordId(habit.id, day.key);
         const isAutomatic = automatic.has(day.key);
@@ -220,13 +258,14 @@
           id,
           status,
           y,
-          x: (columnStart + index + 0.5) * dayWidth - left,
+          x,
           color:
             isAutomatic || status !== 'unknown'
               ? habitColors[habit.color]
-              : unknownColor,
+              : palette.unknown,
           automatic: isAutomatic,
-          outlined: id === keyboardId
+          outlined: id === keyboardId,
+          edgeExempt: day.key === today
         });
       }
     }
@@ -237,6 +276,7 @@
       pixelRatio,
       effectScale,
       marks,
+      labels,
       reduced: prefersReducedMotion.current
     });
   });
@@ -247,8 +287,11 @@
     const header = viewport.querySelector<HTMLTableRowElement>('thead tr');
 
     dayWidth = header?.cells[2]?.getBoundingClientRect().width || recordPitch;
-    habitWidth = header?.cells[0]?.offsetWidth ?? 0;
-    visibleWidth = Math.max(0, viewport.clientWidth - habitWidth);
+    habitWidth = header?.cells[0]?.getBoundingClientRect().width ?? 0;
+    visibleWidth = Math.max(
+      0,
+      viewport.getBoundingClientRect().width - habitWidth
+    );
     const body = gridBody.getBoundingClientRect();
 
     rowBounds = Array.from(gridBody.rows, (row) => {
@@ -264,14 +307,14 @@
   function updateCanvasBounds() {
     if (!viewport || !gridBody) return;
 
-    const body = gridBody.getBoundingClientRect();
+    const bounds = viewport.getBoundingClientRect();
 
-    bodyTop = body.top - viewport.getBoundingClientRect().top;
+    bodyTop = gridBody.getBoundingClientRect().top - bounds.top;
     // Bound the backing bitmap to the visible rows, with room for moving marks.
-    clipTop = Math.max(0, Math.floor(-body.top) - recordPitch);
+    clipTop = Math.max(0, Math.floor(-bounds.top) - recordPitch);
     canvasHeight = Math.max(
       0,
-      Math.min(body.height, window.innerHeight - body.top + recordPitch) -
+      Math.min(bounds.height, window.innerHeight - bounds.top + recordPitch) -
         clipTop
     );
   }
@@ -284,25 +327,26 @@
     if (
       event.clientX < bounds.left ||
       event.clientX >= bounds.right ||
-      event.clientY < bounds.top ||
+      event.clientY < bounds.top + Math.max(0, bodyTop - clipTop) ||
       event.clientY >= bounds.bottom
     )
       return;
     return {
-      x: event.clientX - bounds.left - overpullOffset,
+      x: event.clientX - bounds.left,
       y: event.clientY - bounds.top
     };
   }
 
   function hitMark(point: Point) {
+    const y = point.y + clipTop - bodyTop;
     const row = rowBounds.findIndex(
-      (bounds) =>
-        point.y + clipTop >= bounds.top && point.y + clipTop < bounds.bottom
+      (bounds) => y >= bounds.top && y < bounds.bottom
     );
     const habit = displayed[row];
-    const day = days[Math.floor((point.x + left) / dayWidth) - columnStart];
+    const x = point.x - overpullOffset;
+    const day = days[Math.floor((x + left) / dayWidth) - columnStart];
 
-    if (point.x >= 0 && habit && day) return { habit, day: day.key };
+    if (x >= 0 && habit && day) return { habit, day: day.key };
   }
 
   function keydown(event: KeyboardEvent) {
@@ -410,18 +454,21 @@
         ))
     )
       return;
-    if (overpullTimer !== undefined) clearTimeout(overpullTimer);
-    overpullTimer = undefined;
-    viewport.classList.remove('returning-overpull');
-    const wasAnimating = panFrame !== undefined;
+    if (event.pointerType === 'mouse') {
+      const habitName =
+        event.target instanceof Element
+          ? event.target.closest<HTMLAnchorElement>('.habit-name')
+          : null;
+
+      event.preventDefault();
+      (habitName ?? viewport).focus({ preventScroll: true });
+    }
 
     stopPanMotion();
-    panPosition = wasAnimating ? panPosition : viewport.scrollLeft;
-    dragStart = {
-      x: event.clientX,
-      scrollLeft: panPosition,
-      pointerId: event.pointerId
-    };
+    panPosition = overpullOffset
+      ? -overpullOffset / overpullResistance
+      : viewport.scrollLeft;
+    dragStart = { x: event.clientX, pointerId: event.pointerId };
     panSamples = [{ position: panPosition, time: event.timeStamp }];
     didDrag = false;
   }
@@ -442,6 +489,15 @@
   }
 
   function pan(event: PointerEvent) {
+    if (
+      namePress?.pointerId === event.pointerId &&
+      Math.max(
+        Math.abs(event.clientX - namePress.x),
+        Math.abs(event.clientY - namePress.y)
+      ) > 5
+    )
+      cancelNamePress(event);
+
     if (rowDrag?.pointerId === event.pointerId && viewport) {
       const dx = Math.abs(event.clientX - rowDrag.x);
       const dy = Math.abs(event.clientY - rowDrag.y);
@@ -478,10 +534,11 @@
     }
     if (!didDrag) return;
 
-    const position = dragStart.scrollLeft - distance;
+    event.preventDefault();
+    dragStart.x = event.clientX;
+    setPanPosition(panPosition - distance);
 
-    setPanPosition(position);
-    panSamples.push({ position, time: event.timeStamp });
+    panSamples.push({ position: panPosition, time: event.timeStamp });
     while (panSamples.length > 2 && event.timeStamp - panSamples[0].time > 100)
       panSamples.shift();
   }
@@ -490,36 +547,15 @@
     if (!viewport) return;
 
     const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const min = prefersReducedMotion.current
+      ? 0
+      : -maxOverpull / overpullResistance;
 
-    panPosition = Math.min(position, max);
+    panPosition = Math.max(min, Math.min(position, max));
     const scrollLeft = Math.max(0, panPosition);
 
     if (viewport.scrollLeft !== scrollLeft) viewport.scrollLeft = scrollLeft;
-
-    // Hysteresis keeps pointer noise near the boundary from toggling the bounce.
-    const shouldOverpull = overpulling ? position < 4 : position < -4;
-    const overpull = shouldOverpull
-      ? Math.min(64, Math.max(0, -position) * 0.55)
-      : 0;
-    overpullOffset = overpull;
-    const wrapper = viewport.parentElement;
-
-    if (overpull) {
-      if (overpullTimer !== undefined) clearTimeout(overpullTimer);
-      overpullTimer = undefined;
-      viewport.classList.remove('returning-overpull');
-      wrapper?.style.setProperty('--pan-overpull', `${overpull}px`);
-      overpulling = true;
-    } else if (overpulling) {
-      overpulling = false;
-      viewport.classList.add('returning-overpull');
-      wrapper?.style.setProperty('--pan-overpull', '0px');
-      overpullTimer = window.setTimeout(() => {
-        viewport?.classList.remove('returning-overpull');
-        wrapper?.style.removeProperty('--pan-overpull');
-        overpullTimer = undefined;
-      }, 180);
-    }
+    overpullOffset = (scrollLeft - panPosition) * overpullResistance;
   }
 
   function stopPanMotion() {
@@ -529,9 +565,25 @@
 
   function animatePan(velocity: number) {
     stopPanMotion();
-    if (panPosition < 0) setPanPosition(0);
-    if (panPosition === 0 && velocity < 0) return;
+    if (!viewport || prefersReducedMotion.current) return;
 
+    if (overpullOffset) {
+      const offset = overpullOffset;
+      const start = performance.now();
+
+      function settle(time: number) {
+        const progress = Math.min(1, (time - start) / 180);
+
+        overpullOffset = offset * (1 - progress) ** 2;
+        panFrame = progress < 1 ? requestAnimationFrame(settle) : undefined;
+      }
+
+      panFrame = requestAnimationFrame(settle);
+      return;
+    }
+
+    if (Math.abs(velocity) < 0.005 || (panPosition <= 0 && velocity < 0))
+      return;
     let previousTime = performance.now();
 
     function frame(time: number) {
@@ -541,15 +593,12 @@
       velocity = coastVelocity(velocity, elapsed);
       const position = panPosition + velocity * elapsed;
 
-      if (position < 0) {
-        setPanPosition(0);
-        stopPanMotion();
-
-        return;
-      }
-      setPanPosition(position);
-
-      if (Math.abs(velocity) < 0.005 && panPosition >= 0) {
+      setPanPosition(Math.max(0, position));
+      if (
+        position <= 0 ||
+        position > panPosition ||
+        Math.abs(velocity) < 0.005
+      ) {
         stopPanMotion();
 
         return;
@@ -557,11 +606,12 @@
       panFrame = requestAnimationFrame(frame);
     }
 
-    if (Math.abs(velocity) >= 0.005 || panPosition < 0)
-      panFrame = requestAnimationFrame(frame);
+    panFrame = requestAnimationFrame(frame);
   }
 
   function endPan(event: PointerEvent) {
+    cancelNamePress(event);
+
     const drag = rowDrag?.pointerId === event.pointerId ? rowDrag : undefined;
     const panning = dragStart?.pointerId === event.pointerId;
     if (!drag && !panning) return;
@@ -582,13 +632,18 @@
     suppressClick = Boolean(drag?.active || (panning && didDrag));
     if (panning) {
       dragStart = undefined;
+      const lastSample = panSamples.at(-1);
       const velocity =
-        event.type === 'pointerup' && didDrag ? releaseVelocity(panSamples) : 0;
+        event.type === 'pointerup' &&
+        didDrag &&
+        lastSample &&
+        event.timeStamp - lastSample.time < 100
+          ? releaseVelocity(panSamples)
+          : 0;
       panSamples = [];
 
       animatePan(velocity);
     }
-    setTimeout(() => (suppressClick = false), 0);
   }
 
   $effect(() => {
@@ -597,7 +652,7 @@
     return () => {
       stopPanMotion();
       cancelNamePress();
-      if (overpullTimer !== undefined) clearTimeout(overpullTimer);
+      overpullOffset = 0;
       input.clear();
       renderer.destroy();
     };
@@ -610,6 +665,7 @@
   bind:innerHeight={windowHeight}
   onscroll={updateCanvasBounds}
   onpointermove={(event) => {
+    pan(event);
     if (
       (dragStart?.pointerId === event.pointerId && didDrag) ||
       rowDrag?.active
@@ -617,8 +673,14 @@
       renderer.hover();
     else input.move(event);
   }}
-  onpointerup={input.end}
-  onpointercancel={input.end}
+  onpointerup={(event) => {
+    endPan(event);
+    input.end(event);
+  }}
+  onpointercancel={(event) => {
+    endPan(event);
+    input.end(event);
+  }}
   onblur={input.clear}
 />
 
@@ -628,7 +690,6 @@
     <div
       class="viewport"
       data-history-scroll
-      class:overpulling
       bind:this={viewport}
       role="region"
       aria-label="Daily habit records. Arrow keys move, Enter or Space changes status."
@@ -658,30 +719,16 @@
         if (!event.isPrimary) return;
         heldName = undefined;
         didDrag = false;
+        suppressClick = false;
         startPan(event);
         input.start(event);
       }}
-      onpointermove={(event) => {
-        if (
-          namePress?.pointerId === event.pointerId &&
-          Math.max(
-            Math.abs(event.clientX - namePress.x),
-            Math.abs(event.clientY - namePress.y)
-          ) > 5
-        )
-          cancelNamePress(event);
-        pan(event);
-      }}
-      onpointerup={(event) => {
-        cancelNamePress(event);
-        endPan(event);
-      }}
-      onpointercancel={(event) => {
-        cancelNamePress(event);
-        endPan(event);
+      onlostpointercapture={(event) => {
+        if (event.target === event.currentTarget) endPan(event);
       }}
       onclickcapture={(event) => {
         if ((suppressClick || heldName) && event.detail) {
+          suppressClick = false;
           event.preventDefault();
           event.stopPropagation();
         }
@@ -718,14 +765,8 @@
                 scope="col"
                 aria-colindex={columnStart + index + 2}
                 class="day-column"
-                class:today={day.key === today}
                 aria-label={day.label + (day.key === today ? ' (today)' : '')}
-              >
-                <span class="block text-xs">{day.weekday}</span>
-                <span class="block font-bold">
-                  {day.number}
-                </span>
-              </th>
+              ></th>
             {/each}
             <td aria-hidden="true"></td>
           </tr>
@@ -801,7 +842,7 @@
       class="record-layer"
       bind:this={layer}
       style:left={habitWidth + 'px'}
-      style:top={bodyTop + clipTop + 'px'}
+      style:top={clipTop + 'px'}
       style:height={canvasHeight + 'px'}
     >
       <canvas
@@ -824,6 +865,10 @@
 {/if}
 
 <style>
+  .viewport {
+    overflow-anchor: none;
+  }
+
   .record-layer {
     position: absolute;
     right: 0;
@@ -833,11 +878,6 @@
 
   .record-layer canvas {
     display: block;
-    transform: translateX(var(--pan-overpull, 0px));
-  }
-
-  .viewport:global(.returning-overpull) + .record-layer canvas {
-    transition: transform 180ms ease-out;
   }
 
   .habit-name {

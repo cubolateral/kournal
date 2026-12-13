@@ -26,6 +26,14 @@ export type RecordMark = Point & {
   color: string;
   outlined?: boolean;
   automatic?: boolean;
+  edgeExempt?: boolean;
+};
+
+export type RecordLabel = Point & {
+  text: string;
+  color: string;
+  font: string;
+  edgeExempt?: boolean;
 };
 
 type Scene = {
@@ -35,8 +43,10 @@ type Scene = {
   pixelRatio: number;
   effectScale: number;
   marks: RecordMark[];
+  labels: RecordLabel[];
   reduced: boolean;
-  drawLabels?: (context: CanvasRenderingContext2D) => void;
+  edgeLeft?: number;
+  drawOverlay?: (context: CanvasRenderingContext2D) => void;
 };
 
 export function createRecordCanvas() {
@@ -50,6 +60,7 @@ export function createRecordCanvas() {
   let scales = new Map<string, number>();
   let nextScales = new Map<string, number>();
   let positions = new Map<string, RecordMark>();
+  const labelFonts = new Set<string>();
 
   function invalidate() {
     frame ??= requestAnimationFrame(draw);
@@ -67,12 +78,65 @@ export function createRecordCanvas() {
             selectedPressProgress(Math.min(1, elapsed / selectedPressDuration));
   }
 
+  function drawLabels(
+    context: CanvasRenderingContext2D,
+    { labels, edgeLeft = 0, width }: Scene
+  ) {
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    for (const { x, y, text, color, font, edgeExempt } of labels) {
+      const distance = Math.min(x - edgeLeft, width - x);
+
+      if (!edgeExempt && distance <= 0) continue;
+
+      if (!labelFonts.has(font)) {
+        labelFonts.add(font);
+        if (!document.fonts.check(font))
+          void document.fonts.load(font).then(
+            () => {
+              if (scene) invalidate();
+            },
+            () => {}
+          );
+      }
+      context.font = font;
+      context.fillStyle = color;
+
+      if (edgeExempt || distance >= recordPitch / 2) {
+        context.fillText(text, x, y);
+        continue;
+      }
+
+      const bounds = context.measureText(text);
+      const reach = Math.max(
+        12,
+        bounds.actualBoundingBoxLeft,
+        bounds.actualBoundingBoxRight
+      );
+      const scale = Math.min(1, distance / reach);
+
+      context.save();
+      context.translate(x, y);
+      context.scale(scale, scale);
+      context.fillText(text, 0, 0);
+      context.restore();
+    }
+  }
+
   function draw(time: number) {
     frame = undefined;
     if (!scene) return;
 
-    const { canvas, width, height, marks, reduced, pixelRatio, effectScale } =
-      scene;
+    const {
+      canvas,
+      width,
+      height,
+      marks,
+      reduced,
+      pixelRatio,
+      effectScale,
+      edgeLeft = 0
+    } = scene;
     if (width <= 0 || height <= 0) return;
 
     const context = canvas.getContext('2d');
@@ -128,7 +192,11 @@ export function createRecordCanvas() {
         press && (press.releasing || time - press.time < selectedPressDuration)
       );
     for (const mark of marks) {
-      const { id, status, x, y, color, outlined, automatic } = mark;
+      const { id, status, x, y, color, outlined, automatic, edgeExempt } = mark;
+      const edgeDistance = Math.min(x - edgeLeft, width - x);
+
+      if (edgeDistance <= 0 && !edgeExempt) continue;
+
       const shape =
         automatic || status === 'done'
           ? 'done'
@@ -166,12 +234,14 @@ export function createRecordCanvas() {
         Math.min(1, brightness),
         Boolean(outlined),
         color,
-        Boolean(automatic)
+        Boolean(automatic),
+        edgeExempt ? Infinity : edgeDistance
       );
     }
     [scales, nextScales] = [nextScales, scales];
     nextScales.clear();
-    scene.drawLabels?.(context);
+    drawLabels(context, scene);
+    scene.drawOverlay?.(context);
     previousTime = moving ? time : undefined;
     if (moving) invalidate();
   }
@@ -250,7 +320,8 @@ function drawMark(
   brightness: number,
   outlined: boolean,
   markColor: string,
-  automatic: boolean
+  automatic: boolean,
+  edgeDistance: number
 ) {
   const icon = status === 'skipped' || status === 'missed';
   const endpoint = recordedCircleRadius * scale;
@@ -259,23 +330,32 @@ function drawMark(
     ? (status === 'missed' ? Math.hypot(endpoint, endpoint) : endpoint) +
       stroke / 2
     : recordedCircleRadius * scale;
+  const lineWidth = selectionLineWidth(recordPitch);
+  const outlineRadius = radius + selectionGap + lineWidth / 2;
+  const edgeRange = Math.max(
+    12,
+    outlined ? outlineRadius + lineWidth / 2 : radius
+  );
+  const edgeScale = Math.min(1, edgeDistance / edgeRange);
 
   context.beginPath();
   if (icon) {
+    const arm = endpoint * edgeScale;
+
     if (status === 'missed') {
-      context.moveTo(x - endpoint, y - endpoint);
-      context.lineTo(x + endpoint, y + endpoint);
-      context.moveTo(x + endpoint, y - endpoint);
-      context.lineTo(x - endpoint, y + endpoint);
+      context.moveTo(x - arm, y - arm);
+      context.lineTo(x + arm, y + arm);
+      context.moveTo(x + arm, y - arm);
+      context.lineTo(x - arm, y + arm);
     } else {
-      context.moveTo(x - endpoint, y);
-      context.lineTo(x + endpoint, y);
+      context.moveTo(x - arm, y);
+      context.lineTo(x + arm, y);
     }
-    context.lineWidth = stroke;
+    context.lineWidth = stroke * edgeScale;
     context.strokeStyle = markColor;
     context.stroke();
   } else {
-    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.arc(x, y, radius * edgeScale, 0, Math.PI * 2);
     context.fillStyle = markColor;
     if (automatic) context.globalAlpha = automaticCompletionOpacity;
     context.fill();
@@ -291,11 +371,9 @@ function drawMark(
   }
 
   if (outlined) {
-    const lineWidth = selectionLineWidth(recordedCircleRadius * 2);
-
     context.beginPath();
-    context.arc(x, y, radius + selectionGap + lineWidth / 2, 0, Math.PI * 2);
-    context.lineWidth = lineWidth;
+    context.arc(x, y, outlineRadius * edgeScale, 0, Math.PI * 2);
+    context.lineWidth = lineWidth * edgeScale;
     context.strokeStyle = markColor;
     context.stroke();
   }

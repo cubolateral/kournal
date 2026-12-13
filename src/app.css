@@ -179,24 +179,6 @@ button:disabled {
   outline-offset: -2px;
 }
 
-.viewport.overpulling table {
-  transform: translate3d(var(--pan-overpull), 0, 0);
-}
-
-.viewport.overpulling .habit-column {
-  transform: translate3d(calc(-1 * var(--pan-overpull)), 0, 0);
-}
-
-.viewport.returning-overpull table {
-  transform: translate3d(var(--pan-overpull), 0, 0);
-  transition: transform 180ms ease-out;
-}
-
-.viewport.returning-overpull .habit-column {
-  transform: translate3d(calc(-1 * var(--pan-overpull)), 0, 0);
-  transition: transform 180ms ease-out;
-}
-
 .tracker table {
   border-collapse: separate;
   border-spacing: 0;
@@ -240,17 +222,6 @@ col.history-after {
   max-width: var(--habit-width);
 }
 
-.habit-column::after {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: -5px;
-  z-index: 1;
-  width: 5px;
-  background: var(--page);
-  content: '';
-  pointer-events: none;
-}
-
 .day-column {
   width: var(--day-width);
   min-width: var(--day-width);
@@ -261,14 +232,6 @@ col.history-after {
 thead .habit-column {
   @apply text-xs text-muted;
   z-index: 3;
-}
-
-.day-column {
-  color: var(--muted);
-}
-
-.day-column.today {
-  color: var(--ink);
 }
 
 .habit-name {
@@ -397,14 +360,12 @@ select.control option {
 }
 
 @media (max-width: 39.99rem) {
-
   .tracker {
     --habit-width: 9rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-
   :root {
     --motion-feedback: 0s linear;
     --motion-settle: 0s linear;

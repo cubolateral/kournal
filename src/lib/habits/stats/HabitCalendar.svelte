@@ -8,6 +8,7 @@
     observeRecordPalette,
     recordPitch as pitch,
     type Point,
+    type RecordLabel,
     type RecordMark
   } from '../recordCanvas';
   import {
@@ -116,12 +117,9 @@
     if (!canvas || !width || !palette.page) return;
 
     const marks: RecordMark[] = [];
-    const labels: {
-      x: number;
-      month: string;
-      number: string;
-    }[] = [];
+    const labels: RecordLabel[] = [];
     const colors = palette;
+    const font = '11.2px Hack, monospace';
     const automatic = automaticCompletionDays(
       habit,
       weeks.flatMap(({ week }) => weekdays.map((_, row) => dateKey(week + row)))
@@ -129,10 +127,24 @@
     for (const { column, week, number, month } of weeks) {
       const x = (column + 1.5) * pitch - left;
 
+      const edgeExempt = column === 0;
+
+      if (month)
+        labels.push({
+          x,
+          y: 8,
+          text: month,
+          font,
+          color: colors.muted,
+          edgeExempt
+        });
       labels.push({
         x,
-        month,
-        number
+        y: 24,
+        text: number,
+        font,
+        color: colors.muted,
+        edgeExempt
       });
       for (const [row] of weekdays.entries()) {
         const day = week + row;
@@ -146,7 +158,8 @@
           status,
           color: isAutomatic || status !== 'unknown' ? color : colors.unknown,
           automatic: isAutomatic,
-          outlined: day === keyboardDay
+          outlined: day === keyboardDay,
+          edgeExempt: day === last
         });
       }
     }
@@ -158,16 +171,13 @@
       pixelRatio,
       effectScale,
       marks,
+      labels,
       reduced: prefersReducedMotion.current,
-      drawLabels(context) {
-        context.font = '11.2px Hack, monospace';
+      edgeLeft: pitch,
+      drawOverlay(context) {
+        context.font = font;
         context.textAlign = 'center';
         context.textBaseline = 'middle';
-        context.fillStyle = colors.muted;
-        for (const { x, month, number } of labels) {
-          if (month) context.fillText(month, x, 8);
-          context.fillText(number, x, 24);
-        }
         context.fillStyle = colors.page;
         context.fillRect(0, 0, pitch, height);
         context.fillStyle = colors.muted;
