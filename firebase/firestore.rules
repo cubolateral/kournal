@@ -27,7 +27,8 @@ service cloud.firestore {
 
       function validHabit(data) {
         return data.keys().hasAll(['name', 'description', 'frequency', 'times', 'days', 'order', 'archived', 'records'])
-          && data.keys().hasOnly(['name', 'description', 'frequency', 'times', 'days', 'order', 'archived', 'records'])
+          && data.keys().hasOnly(['name', 'description', 'color', 'frequency', 'times', 'days', 'order', 'archived', 'records'])
+          && (!('color' in data) || data.color in ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Indigo', 'Violet'])
           && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
           && data.description is string && data.description.size() <= 600
           && data.frequency in ['daily', 'alternate', 'weekly', 'twice', 'three', 'five', 'monthly', 'custom']

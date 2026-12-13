@@ -2,7 +2,14 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import X from '@lucide/svelte/icons/x';
   import { onMount } from 'svelte';
-  import { frequencies, type Habit, type HabitDetails } from './model';
+  import {
+    defaultHabitColor,
+    frequencies,
+    habitColors,
+    type Habit,
+    type HabitColor,
+    type HabitDetails
+  } from './model';
 
   let {
     habit,
@@ -17,6 +24,7 @@
   let dialog: HTMLDialogElement;
   let name = $state('');
   let description = $state('');
+  let color = $state<HabitColor>(defaultHabitColor);
   let frequency = $state<HabitDetails['frequency']>('daily');
   let times = $state<number | undefined>(1);
   let days = $state<number | undefined>(7);
@@ -27,6 +35,7 @@
     if (habit) {
       name = habit.name;
       description = habit.description;
+      color = habit.color;
       frequency = habit.frequency;
       if (frequency === 'custom') {
         times = habit.times;
@@ -56,6 +65,7 @@
     const saved = await onSave({
       name: title,
       description: description.trim(),
+      color,
       frequency,
       times: frequency === 'custom' ? (times ?? 1) : 1,
       days: frequency === 'custom' ? (days ?? 1) : 1
@@ -101,6 +111,32 @@
         maxlength={600}
         rows={3}></textarea>
     </label>
+
+    <fieldset>
+      <legend>Color</legend>
+      <div class="mt-1 flex flex-wrap gap-1">
+        {#each Object.keys(habitColors) as option (option)}
+          {@const choice = option as HabitColor}
+          <label
+            class="grid size-8 cursor-pointer place-items-center"
+            title={choice}
+          >
+            <input
+              class="peer sr-only"
+              type="radio"
+              name="habit-color"
+              value={choice}
+              bind:group={color}
+            />
+            <span class="sr-only">{choice}</span>
+            <span
+              class="size-5 rounded-full peer-checked:ring-2 peer-checked:ring-ink peer-checked:ring-offset-2 peer-checked:ring-offset-panel peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4"
+              style:background={habitColors[choice]}
+            ></span>
+          </label>
+        {/each}
+      </div>
+    </fieldset>
 
     <label class="form-field">
       <span>Frequency</span>

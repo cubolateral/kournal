@@ -1,172 +1,198 @@
 <script lang="ts">
-  import { formatDate, percent, type ScorePoint } from './statistics';
+  import ChartOptions from './ChartOptions.svelte';
+  import { Spring, prefersReducedMotion } from 'svelte/motion';
+  import {
+    formatDate,
+    percent,
+    scoreChange,
+    type ScorePoint
+  } from './statistics';
 
   let { scores, last }: { scores: ScorePoint[]; last: number } = $props();
-  let canvas = $state<HTMLCanvasElement>();
-  let range = $state(90);
+  let range = $state(0);
   let selected = $state<number>();
-  const first = $derived(scores[0]?.day);
+  let width = $state(320);
+  let drag: { id: number; x: number; y: number } | undefined;
+  const bend = new Spring(0, { stiffness: 0.16, damping: 0.78 });
+  const bendCenter = new Spring(0, { stiffness: 0.28, damping: 0.82 });
+  const first = $derived(scores[0]?.day ?? last);
   const start = $derived(range ? Math.max(first, last - range + 1) : first);
   const day = $derived(Math.max(start, Math.min(last, selected ?? last)));
-  const reading = $derived(scores.findLast((point) => point.day <= day)?.score);
-  const levels = [1, 0.8, 0.6, 0.4, 0.2, 0];
-  const ticks = $derived(
-    Array.from(
-      { length: Math.min(5, last - start + 1) },
-      (_, index) =>
-        start +
-        Math.round(
-          ((last - start) * index) / Math.max(1, Math.min(4, last - start))
-        )
-    )
+  const reading = $derived(scores.findLast((p) => p.day <= day)?.score);
+  let height = $state(200);
+  const ranges = [
+    { value: 30, label: '30d' },
+    { value: 90, label: '90d' },
+    { value: 365, label: '1y' },
+    { value: 0, label: 'All time' }
+  ];
+  function x(day: number) {
+    return 4 + ((width - 8) * (day - start)) / Math.max(1, last - start);
+  }
+  const points = $derived.by(() => {
+    if (!scores.length) return [];
+    const visible = [
+      { day: start, score: scores.findLast((p) => p.day <= start)!.score },
+      ...scores.filter((p) => p.day > start)
+    ];
+    if (visible.at(-1)!.day < last)
+      visible.push({ day: last, score: scores.at(-1)!.score });
+    const samples: { x: number; y: number }[] = [];
+    for (let i = 0; i < visible.length; i++) {
+      const a = visible[i],
+        b = visible[i + 1];
+      const steps = b ? Math.max(1, Math.ceil((x(b.day) - x(a.day)) / 8)) : 1;
+      for (let j = 0; j < steps; j++) {
+        const t = j / steps;
+        samples.push({
+          x: x(a.day + ((b?.day ?? a.day) - a.day) * t),
+          y:
+            8 +
+            (height - 16) *
+              (1 - a.score - ((b?.score ?? a.score) - a.score) * t)
+        });
+      }
+    }
+    return samples;
+  });
+  function bentY(point: { x: number; y: number }) {
+    const reach = width * (0.07 + (Math.abs(bend.current) / height) * 0.25);
+    const distance = (point.x - bendCenter.current) / reach;
+    const pull = bend.current * Math.exp(-distance * distance);
+    const room = pull < 0 ? point.y + 16 : height - point.y + 16;
+    return point.y + room * Math.tanh(pull / room);
+  }
+
+  const path = $derived(
+    points.map((point) => point.x + ',' + bentY(point)).join(' ')
   );
 
-  $effect(() => {
-    if (!canvas || start === undefined || reading === undefined) return;
-    const target = canvas;
-    const startDay = start;
-    const points = [
-      {
-        day: start,
-        score: scores.findLast((point) => point.day <= start)!.score
-      },
-      ...scores.filter((point) => point.day > start),
-      { day: last, score: scores.at(-1)!.score }
-    ];
-    const end = last;
-    const cursor = day;
-    const value = reading;
-    const markers = [...ticks];
-    const draw = () => {
-      const { clientWidth: width, clientHeight: height } = target;
-      const scale = window.devicePixelRatio;
-      target.width = width * scale;
-      target.height = height * scale;
-      const ctx = target.getContext('2d');
-      if (!ctx) return;
-      ctx.scale(scale, scale);
-      const color = getComputedStyle(target);
-      const x = (date: number) =>
-        4 + ((width - 8) * (date - startDay)) / Math.max(1, end - startDay);
-      const y = (score: number) => 4 + (height - 8) * (1 - score);
-
-      ctx.strokeStyle = color.getPropertyValue('--line');
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath();
-      for (const level of levels) {
-        ctx.moveTo(0, y(level));
-        ctx.lineTo(width, y(level));
-      }
-      ctx.stroke();
-
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = ctx.fillStyle = color.getPropertyValue('--done');
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(x(points[0].day), y(points[0].score));
-      for (const point of points.slice(1))
-        ctx.lineTo(x(point.day), y(point.score));
-      ctx.stroke();
-
-      const dots =
-        points.length <= 20
-          ? points
-          : markers.map((date) =>
-              points.findLast((point) => point.day <= date)!
-            );
-      for (const point of dots) {
-        ctx.beginPath();
-        ctx.arc(x(point.day), y(point.score), 2.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.beginPath();
-      ctx.arc(x(cursor), y(value), 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    };
-
-    const resize = new ResizeObserver(draw);
-    resize.observe(target);
-    const theme = new MutationObserver(draw);
-    theme.observe(document.documentElement, {
-      attributeFilter: ['data-theme']
-    });
-    draw();
-    return () => {
-      resize.disconnect();
-      theme.disconnect();
-    };
-  });
-
   function inspect(event: PointerEvent) {
-    if (!canvas) return;
-    const { left, width } = canvas.getBoundingClientRect();
+    const box = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
     const fraction = Math.max(
       0,
-      Math.min(1, (event.clientX - left - 4) / (width - 8))
+      Math.min(1, (event.clientX - box.left - 4) / Math.max(1, width - 8))
     );
     selected = start + Math.round(fraction * (last - start));
+    return 4 + fraction * Math.max(0, width - 8);
+  }
+  function down(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0) return;
+    (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    void bendCenter.set(inspect(event), { instant: true });
+  }
+  function move(event: PointerEvent) {
+    if (drag?.id !== event.pointerId) return;
+    const center = inspect(event);
+    if (prefersReducedMotion.current) return;
+    bendCenter.target = center;
+    const pull =
+      (event.clientY - drag.y) * 0.85 +
+      ((event.clientX - drag.x) / width) * height * 0.24;
+    const limit = height * 0.4;
+    bend.target = limit * Math.tanh(pull / limit);
+  }
+  function release(event: PointerEvent) {
+    if (drag?.id !== event.pointerId) return;
+    drag = undefined;
+    bend.target = 0;
+  }
+  function changeLabel(days: number) {
+    const delta = scoreChange(scores, last - days);
+    if (delta === undefined) return '—';
+    const points = Math.round(delta * 1000) / 10;
+    return (points > 0 ? '+' : '') + points + ' pp';
   }
 </script>
 
-<section class="min-w-0">
-  <div class="flex items-center justify-between gap-2">
-    <h2 class="text-sm font-bold">Score</h2>
-    <select
-      class="min-h-9 bg-page text-xs text-muted"
-      aria-label="Score date range"
-      bind:value={range}
-      onchange={() => (selected = undefined)}
-    >
-      <option value={30}>30 days</option>
-      <option value={90}>90 days</option>
-      <option value={365}>1 year</option>
-      <option value={0}>All time</option>
-    </select>
+<section>
+  <div class="flex items-center justify-between">
+    <h2>Score</h2>
+    <ChartOptions
+      label="Score date range"
+      choices={ranges}
+      value={range}
+      onchange={(value) => {
+        range = value;
+        selected = undefined;
+      }}
+    />
   </div>
-
-  {#if first === undefined}
-    <p class="text-xs text-muted">No score yet.</p>
-  {:else}
-    <div class="mt-2 flex gap-2">
+  {#if scores.length}
+    <p class="text-xs text-muted">
+      <strong class="text-ink">{percent(reading)}</strong> · {formatDate(day)}
+    </p>
+    <div class="my-5 flex items-stretch gap-3">
       <div
-        class="flex h-36 flex-col justify-between text-right text-[0.65rem] leading-none text-muted"
-        aria-hidden="true"
+        class="flex flex-col justify-between py-[2px] text-right text-xs leading-3 text-muted"
       >
-        {#each levels as level (level)}<span>
-            {Math.round(level * 100)}%
+        {#each [100, 75, 50, 25, 0] as level (level)}<span>
+            {level}%
           </span>{/each}
       </div>
-      <div class="min-w-0 flex-1">
-        <canvas
-          bind:this={canvas}
-          class="h-36 w-full"
-          aria-hidden="true"
-          onpointerdown={inspect}
-        ></canvas>
-        <div
-          class="mt-1 flex justify-between gap-1 text-[0.65rem] text-muted"
-          aria-hidden="true"
+      <div
+        class="min-w-0 flex-1 h-[clamp(13rem,23vw,22rem)]"
+        bind:clientWidth={width}
+        bind:clientHeight={height}
+      >
+        <svg
+          class="block w-full touch-pan-y overflow-visible"
+          role="img"
+          aria-label="Score history"
+          viewBox={'0 0 ' + width + ' ' + height}
+          style:height={height + 'px'}
+          onpointerdown={down}
+          onpointermove={move}
+          onpointerup={release}
+          onpointercancel={release}
+          onlostpointercapture={release}
         >
-          {#each ticks as tick (tick)}<span>
-              {formatDate(tick, { month: 'short', day: 'numeric' })}
-            </span>{/each}
-        </div>
+          {#key range}<g class="trace">
+              {#if points.length === 1}<circle
+                  cx={points[0].x}
+                  cy={bentY(points[0])}
+                  r="2"
+                  fill="var(--habit-color)"
+                />
+              {:else}<polyline
+                  points={path}
+                  stroke="var(--habit-color)"
+                  fill="none"
+                  stroke-width="2.8"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />{/if}
+            </g>{/key}
+        </svg>
       </div>
     </div>
-    {#if start < last}
-      <input
-        class="sr-only accent-done focus:not-sr-only focus:mt-2 focus:w-full"
+    {#if start < last}<input
+        class="sr-only focus:not-sr-only focus:w-full"
+        style:accent-color="var(--habit-color)"
         type="range"
         aria-label="Inspect score by date"
         aria-valuetext={formatDate(day) + ', ' + percent(reading)}
         min={start}
         max={last}
         value={day}
-        oninput={(event) => (selected = event.currentTarget.valueAsNumber)}
-      />
-    {/if}
-    <p class="mt-2 text-right text-[0.65rem] text-muted">
-      {formatDate(day)} · <strong class="text-ink">{percent(reading)}</strong>
+        oninput={(e) => (selected = e.currentTarget.valueAsNumber)}
+      />{/if}
+    <p class="flex flex-wrap gap-x-6 text-xs text-muted">
+      <span>30-day change · {changeLabel(30)}</span><span>
+        1-year change · {changeLabel(365)}
+      </span>
     </p>
-  {/if}
+  {:else}<p class="mt-2 text-xs text-muted">No score yet.</p>{/if}
 </section>
+
+<style>
+  .trace {
+    transition: opacity var(--motion-settle);
+  }
+  @starting-style {
+    .trace {
+      opacity: 0;
+    }
+  }
+</style>

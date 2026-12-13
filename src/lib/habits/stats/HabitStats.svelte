@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { frequencyLabel, type Habit, type HabitChange } from '../model';
-  import CalendarDays from '@lucide/svelte/icons/calendar-days';
+  import {
+    habitColors,
+    frequencyLabel,
+    type Habit,
+    type HabitChange
+  } from '../model';
+  import { recordedCircleRadius, recordedDefaultScale } from '../cellEffects';
   import HabitCalendar from './HabitCalendar.svelte';
   import CompletionHistory from './CompletionHistory.svelte';
   import ScoreHistory from './ScoreHistory.svelte';
   import StreakRanking from './StreakRanking.svelte';
   import WeekdayFrequency from './WeekdayFrequency.svelte';
-  import {
-    dayNumber,
-    habitStatistics,
-    percent,
-    scoreChange
-  } from './statistics';
+  import { dayNumber, habitStatistics } from './statistics';
 
   let {
     habit,
@@ -25,19 +25,6 @@
 
   const stats = $derived(habitStatistics(habit, today));
   const last = $derived(dayNumber(today));
-  const metrics = $derived([
-    ['Score', percent(stats.score)],
-    ['30 days', changeLabel(scoreChange(stats.scores, last - 30))],
-    ['365 days', changeLabel(scoreChange(stats.scores, last - 365))],
-    ['Total', stats.completions.length]
-  ]);
-
-  function changeLabel(change: number | undefined) {
-    if (change === undefined) return '—';
-    const points = Math.round(change * 1000) / 10;
-    return (points > 0 ? '+' : '') + points + ' pp';
-  }
-
   function streakLabel(duration = 0) {
     if (stats.score === undefined) return '—';
     return duration + (duration === 1 ? ' day' : ' days');
@@ -48,43 +35,40 @@
   <title>{habit.name} · Kournal</title>
 </svelte:head>
 
-<div class="px-3 py-3 text-center">
-  {#if habit.description}
-    <p class="text-sm break-words whitespace-pre-wrap">{habit.description}</p>
-  {/if}
-  <p class="mt-1 inline-flex items-center gap-1.5 text-xs text-muted">
-    <CalendarDays size={13} />
-    {frequencyLabel(habit)}
-  </p>
-</div>
-
-<div class="mt-3 space-y-6 [&>section]:min-w-0">
-  <section>
-    <h2 class="text-sm font-bold">Overview</h2>
-    <dl class="mt-3 grid grid-cols-4 gap-1 text-center">
-      {#each metrics as [label, value] (label)}
-        <div class="flex flex-col-reverse items-center gap-1">
-          <dt class="text-[0.7rem] text-muted">{label}</dt>
-          <dd class="text-xs font-bold text-done sm:text-sm">{value}</dd>
-        </div>
-      {/each}
-    </dl>
-  </section>
-  <ScoreHistory scores={stats.scores} {last} />
-  <CompletionHistory
-    completions={stats.completions}
-    first={stats.firstRecord}
-    {last}
-  />
-  <HabitCalendar {habit} {today} {onChange} />
-  <StreakRanking
-    streaks={stats.streaks}
-    current={streakLabel(stats.current?.duration)}
-    best={streakLabel(stats.streaks[0]?.duration)}
-  />
-  <WeekdayFrequency
-    completions={stats.completions}
-    first={stats.firstRecord}
-    {last}
-  />
+<div
+  style:--habit-color={habitColors[habit.color]}
+  style:--mark-diameter={2 * recordedCircleRadius * recordedDefaultScale + 'px'}
+>
+  <p class="page-subtitle mt-1">{frequencyLabel(habit)}</p>
+  {#if habit.description}<p
+      class="mt-5 max-w-prose text-sm leading-relaxed whitespace-pre-wrap break-words"
+    >
+      {habit.description}
+    </p>{/if}
+  <dl class="mt-8 mb-9 flex flex-wrap gap-x-8 gap-y-2 text-xs">
+    {#each [['Current streak', streakLabel(stats.current?.duration)], ['Longest streak', streakLabel(stats.streaks[0]?.duration)], ['Completions', stats.completions.length]] as [label, value] (label)}
+      <div>
+        <dt class="text-muted">{label}</dt>
+        <dd
+          class="mt-1 text-sm"
+          style:color={label === 'Current streak'
+            ? 'var(--habit-color)'
+            : undefined}
+        >
+          {value}
+        </dd>
+      </div>
+    {/each}
+  </dl>
+  <div class="space-y-12 md:space-y-16 [&>section]:min-w-0">
+    <HabitCalendar {habit} {today} {onChange} />
+    <ScoreHistory scores={stats.scores} {last} />
+    <CompletionHistory
+      completions={stats.completions}
+      first={stats.firstRecord}
+      {last}
+    />
+    <WeekdayFrequency completions={stats.completions} />
+    <StreakRanking streaks={stats.streaks} />
+  </div>
 </div>

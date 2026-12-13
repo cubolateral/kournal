@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ChartOptions from './ChartOptions.svelte';
+  import StatBar from './StatBar.svelte';
   import { pan } from '../pan';
   import { formatDate, monthStart, weekdayIndex } from './statistics';
 
@@ -8,9 +10,10 @@
     last
   }: { completions: number[]; first?: number; last: number } = $props();
 
-  const intervals = ['Weekly', 'Monthly', 'Quarterly', 'Yearly'] as const;
+  const intervals = ['Weekly', 'Monthly', 'Yearly'] as const;
   type Interval = (typeof intervals)[number];
-  let interval = $state<Interval>('Monthly');
+  const choices = intervals.map((value) => ({ value, label: value }));
+  let interval = $state<Interval>('Weekly');
   let periodCount = $state(12);
   let inspected = $state<number>();
   let rail = $state<HTMLDivElement>();
@@ -21,10 +24,6 @@
         return day - weekdayIndex(day) + shift * 7;
       case 'Monthly':
         return monthStart(day, shift);
-      case 'Quarterly': {
-        const month = Number(formatDate(day, { month: 'numeric' })) - 1;
-        return monthStart(day, shift * 3 - (month % 3));
-      }
       case 'Yearly': {
         const month = Number(formatDate(day, { month: 'numeric' })) - 1;
         return monthStart(day, shift * 12 - month);
@@ -33,12 +32,6 @@
   }
 
   function bucketLabel(start: number) {
-    if (interval === 'Quarterly') {
-      const quarter = Math.ceil(
-        Number(formatDate(start, { month: 'numeric' })) / 3
-      );
-      return 'Q' + quarter + ' ' + formatDate(start, { year: '2-digit' });
-    }
     if (interval === 'Yearly') return formatDate(start, { year: 'numeric' });
     if (interval === 'Monthly')
       return formatDate(start, { month: 'short', year: '2-digit' });
@@ -70,8 +63,8 @@
     if (canLoadOlder) periodCount += 12;
   }
 
-  function changeInterval(event: Event) {
-    interval = (event.currentTarget as HTMLSelectElement).value as Interval;
+  function changeInterval(value: Interval) {
+    interval = value;
     periodCount = 12;
     inspected = undefined;
     if (rail) rail.scrollLeft = 0;
@@ -79,125 +72,54 @@
 </script>
 
 <section class="min-w-0">
-  <div class="flex min-h-9 items-center justify-between gap-x-3">
-    <h2 class="text-sm font-bold">History</h2>
-    <select
-      class="min-h-9 bg-page text-xs text-muted hover:text-ink"
-      aria-label="Group completions by"
+  <div class="flex flex-wrap items-center justify-between gap-x-3">
+    <h2>Completions</h2>
+    <ChartOptions
+      label="Group completions by"
+      {choices}
       value={interval}
       onchange={changeInterval}
-    >
-      {#each intervals as option (option)}<option>{option}</option>{/each}
-    </select>
+    />
   </div>
 
   {#if first === undefined}
     <p class="py-3 text-sm text-muted">No records yet.</p>
   {:else}
     <div
-      class="overflow-x-auto pan-rail"
+      class="overflow-x-auto cursor-grab active:cursor-grabbing [scrollbar-width:none]"
       bind:this={rail}
       use:pan={{ onReachEnd: loadOlder }}
     >
-      <div class="history-grid" style:--periods={buckets.length}>
+      <div
+        class="grid grid-flow-col"
+        style:grid-auto-columns={'max(4.25rem, ' +
+          100 / Math.min(buckets.length, 12) +
+          '%)'}
+      >
         {#each buckets as bucket (bucket.start)}
           {@const label =
             bucketLabel(bucket.start) +
             ', ' +
             bucket.count +
             (bucket.count === 1 ? ' completion' : ' completions')}
-          {@const height = (bucket.count / max) * 100 + '%'}
           <button
             type="button"
-            class="history-period"
-            class:active={active?.start === bucket.start}
-            style:--bar-height={height}
             aria-label={label}
             aria-pressed={active?.start === bucket.start}
-            title={label}
             onclick={() => (inspected = bucket.start)}
           >
-            <span class="history-chart">
-              <span class="history-count" class:empty={bucket.count === 0}>
-                {bucket.count}
-              </span>
-              <span class="history-bar"></span>
-            </span>
-            <span class="history-label">{bucketLabel(bucket.start)}</span>
+            <StatBar
+              label={bucket.label}
+              value={String(bucket.count)}
+              fraction={bucket.count / max}
+              highlight={active?.start === bucket.start}
+            />
           </button>
         {/each}
       </div>
     </div>
-    {#if active}
-      <p class="mt-2 text-xs text-muted">
-        {bucketLabel(active.start)} ·
-        <strong class="text-ink">{active.count}</strong>
-      </p>
-    {/if}
+    {#if active}<p class="mt-3 text-xs text-muted">
+        {formatDate(active.start)} – {formatDate(active.end)} · {active.count}
+      </p>{/if}
   {/if}
 </section>
-
-<style>
-  .pan-rail {
-    cursor: grab;
-    scrollbar-width: none;
-  }
-  .pan-rail:active {
-    cursor: grabbing;
-  }
-  .pan-rail::-webkit-scrollbar {
-    display: none;
-  }
-  .history-grid {
-    display: grid;
-    grid-template-columns: repeat(var(--periods), 32px);
-    width: max-content;
-  }
-  @media (min-width: 48rem) {
-    .history-grid {
-      grid-template-columns: repeat(var(--periods), 100px);
-    }
-  }
-  .history-period {
-    display: grid;
-    min-width: 0;
-    grid-template-rows: 7.5rem auto;
-    justify-items: center;
-    color: var(--muted);
-    font-size: 0.65rem;
-  }
-  .history-period:hover,
-  .history-period.active {
-    color: var(--done);
-  }
-  .history-chart {
-    position: relative;
-    display: flex;
-    width: 100%;
-    height: 7.5rem;
-    align-items: end;
-    justify-content: center;
-  }
-  .history-count {
-    position: absolute;
-    bottom: calc(var(--bar-height) + 2px);
-    color: #fff;
-    font-size: 0.65rem;
-  }
-  .history-count.empty {
-    color: var(--ink);
-  }
-  .history-bar {
-    width: 66%;
-    max-width: 2rem;
-    height: var(--bar-height);
-    background: var(--done);
-  }
-  .history-label {
-    max-width: 100%;
-    overflow: hidden;
-    padding-top: 0.25rem;
-    text-overflow: clip;
-    white-space: nowrap;
-  }
-</style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import X from '@lucide/svelte/icons/x';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { getJournal } from '$lib/habits/journal';
@@ -12,19 +12,17 @@
   );
 </script>
 
-<div>
-  <header class="mb-3 flex items-center gap-2 border-b border-line/40 pb-2">
+<div class="habit-detail">
+  <header class="flex items-start justify-between gap-3">
+    <h1 class="page-title break-words">{habit?.name ?? 'Habit unavailable'}</h1>
     <a
       href={resolve('/')}
       class="icon-button"
-      aria-label={'Back to ' + journal.title}
-      title={journal.title}
+      aria-label="Close habit details"
+      title="Close habit details"
     >
-      <ArrowLeft size={18} />
+      <X size={18} />
     </a>
-    <h1 class="text-xl font-bold break-words">
-      {habit?.name ?? 'Habit unavailable'}
-    </h1>
   </header>
   {#if habit}
     {#key habit.id}
@@ -36,3 +34,14 @@
     {/key}
   {/if}
 </div>
+
+<style>
+  .habit-detail {
+    transition: opacity var(--motion-settle);
+  }
+  @starting-style {
+    .habit-detail {
+      opacity: 0;
+    }
+  }
+</style>

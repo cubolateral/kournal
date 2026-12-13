@@ -11,7 +11,12 @@ import {
   updateDoc
 } from 'firebase/firestore';
 import { firebaseApp } from '$lib/firebase';
-import type { Habit, HabitChange } from './model';
+import {
+  defaultHabitColor,
+  habitColors,
+  type Habit,
+  type HabitChange
+} from './model';
 
 function habitCollection(uid: string) {
   if (!firebaseApp) throw new Error('Firebase is not configured.');
@@ -38,10 +43,20 @@ export function watchHabits(
     habitCollection(uid),
     (snapshot) => {
       receive(
-        snapshot.docs.map((entry) => ({
-          ...(entry.data() as Omit<Habit, 'id'>),
-          id: entry.id
-        }))
+        snapshot.docs.map((entry) => {
+          const data = entry.data() as Omit<Habit, 'id' | 'color'> &
+            Partial<Pick<Habit, 'color'>>;
+          const { color } = data;
+
+          return {
+            ...data,
+            color:
+              typeof color === 'string' && Object.hasOwn(habitColors, color)
+                ? color
+                : defaultHabitColor,
+            id: entry.id
+          };
+        })
       );
     },
     fail

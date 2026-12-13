@@ -1,20 +1,33 @@
 <script lang="ts">
+  import { effectScaleForViewport, recordedDefaultScale } from './cellEffects';
+  import { coastVelocity, releaseVelocity } from './pan';
+  import { onMount, tick } from 'svelte';
+  import { getJournal } from './journal';
+  import { prefersReducedMotion } from 'svelte/motion';
+  import {
+    createRecordCanvas,
+    observeRecordPalette,
+    recordPitch,
+    type RecordMark,
+    type Point
+  } from './recordCanvas';
+  import {
+    createRecordInput,
+    createRecordEdits,
+    recordId
+  } from './recordInput';
   import type { Snippet } from 'svelte';
   import { resolve } from '$app/paths';
-  import { habitStatistics, percent } from './stats/statistics';
   import {
-    nextStatus,
+    habitColors,
+    automaticCompletionDays,
+    habitGoalProgress,
     recentDays,
     recordStatus,
     statuses,
     type Habit,
     type HabitChange
   } from './model';
-  import {
-    createCellEffects,
-    recordedDefaultScale,
-    unknownDefaultScale
-  } from './cellEffects';
 
   let {
     visible,
@@ -52,6 +65,17 @@
     archived: boolean;
     active: boolean;
   };
+  const journal = getJournal();
+  onMount(async () => {
+    const savedLeft = journal.historyScroll();
+    if (!savedLeft) return;
+    dayCount = Math.max(
+      dayCount,
+      Math.ceil((savedLeft + window.innerWidth) / recordPitch) + columnBuffer
+    );
+    await tick();
+    if (viewport) viewport.scrollLeft = savedLeft;
+  });
   const historyPage = 42;
   const columnBuffer = 8;
 
@@ -60,6 +84,30 @@
   let columnEnd = $state(16);
   let viewport = $state<HTMLDivElement>();
   let gridBody = $state<HTMLTableSectionElement>();
+  let canvas = $state<HTMLCanvasElement>();
+  let layer = $state<HTMLDivElement>();
+  let pixelRatio = $state(1);
+  let windowWidth = $state(720);
+  let windowHeight = $state(720);
+  const effectScale = $derived(
+    effectScaleForViewport(windowWidth, windowHeight)
+  );
+  let left = $state(0);
+  let bodyTop = $state(0);
+  let clipTop = $state(0);
+  let canvasHeight = $state(0);
+  let rowBounds = $state<{ top: number; bottom: number }[]>([]);
+  let keyboard = $state<{ habitId: string; column: number }>();
+  let gridFocused = $state(false);
+  let unknownColor = $state('');
+  const renderer = createRecordCanvas();
+  const edits = createRecordEdits(
+    (change) => onChange(change),
+    renderer.ripple
+  );
+  const input = createRecordInput(renderer, markPosition, hitMark, (target) => {
+    if (!suppressClick && !didDrag) void edits.cycle(target);
+  });
   let namePress:
     { pointerId: number; x: number; y: number; timer: number } | undefined;
   let heldName: HTMLAnchorElement | undefined;
@@ -71,25 +119,17 @@
   let dragOverId = $state<string>();
   let didDrag = false;
   let suppressClick = false;
-  let dayWidth = 0;
-  let habitWidth = 0;
-  let visibleWidth = 0;
+  let dayWidth = $state(recordPitch);
+  let habitWidth = $state(0);
+  let visibleWidth = $state(0);
   let panFrame: number | undefined;
   let overpulling = $state(false);
+  let overpullOffset = 0;
   let overpullTimer: number | undefined;
 
   const days = $derived(
     today ? recentDays(today, columnEnd - columnStart, columnStart) : []
   );
-  const scoreFor = $derived.by(() => {
-    const date = today;
-    const scores = new WeakMap<Habit, number | undefined>();
-    return (habit: Habit) => {
-      if (!scores.has(habit))
-        scores.set(habit, habitStatistics(habit, date).score);
-      return scores.get(habit);
-    };
-  });
   const displayed = $derived.by(() => {
     const drag = rowDrag;
     if (!drag?.active || !dragOverId) return visible;
@@ -101,54 +141,185 @@
     return rows;
   });
 
-  const cellEffects = createCellEffects(() => ({
-    gridBody,
-    dayWidth,
-    habitWidth,
-    columnStart,
-    columnCount: days.length
-  }));
+  const keyboardHabit = $derived(
+    displayed.find((habit) => habit.id === keyboard?.habitId) ?? displayed[0]
+  );
+  const keyboardDate = $derived(
+    keyboard ? days[keyboard.column - columnStart] : days[0]
+  );
+  const keyboardId = $derived(
+    gridFocused && keyboardHabit && keyboardDate
+      ? recordId(keyboardHabit.id, keyboardDate.key)
+      : undefined
+  );
 
-  function trackPointer(event: PointerEvent) {
-    if (event.pointerType === 'mouse') cellEffects.hover(event);
-  }
-
-  function clearPointer(event: PointerEvent) {
-    if (event.pointerType === 'mouse' && event.relatedTarget === null)
-      cellEffects.clearHover();
-  }
+  $effect(() =>
+    observeRecordPalette((palette) => {
+      unknownColor = palette.unknown;
+    })
+  );
+  $effect(() => {
+    const habits = visible;
+    edits.observe((id) => habits.find((habit) => habit.id === id));
+  });
 
   $effect(() => {
     if (!viewport || !gridBody) return;
-    const node = viewport;
-    const body = gridBody;
-    const resize = new ResizeObserver(() => {
-      const header = node.querySelector<HTMLTableRowElement>('thead tr');
-      dayWidth = header?.cells[2]?.getBoundingClientRect().width ?? 0;
-      habitWidth = header?.cells[0]?.offsetWidth ?? 0;
-      visibleWidth = Math.max(0, node.clientWidth - habitWidth);
-      cellEffects.invalidateRows();
-      updateColumns(node.scrollLeft);
-      cellEffects.queueMagnification();
-    });
-    resize.observe(node);
-    resize.observe(body);
-
-    return () => {
-      resize.disconnect();
-      cellEffects.reset();
-      stopPanMotion();
-      cancelNamePress();
-    };
+    const observer = new ResizeObserver(measureGrid);
+    observer.observe(viewport);
+    observer.observe(gridBody);
+    for (const row of gridBody.rows) observer.observe(row);
+    return () => observer.disconnect();
   });
 
   $effect(() => {
-    // Row order and cell status can change without resizing the table.
-    if (displayed.length && days.length) {
-      cellEffects.invalidateRows();
-      cellEffects.queueMagnification();
-    }
+    // Filtering or reordering can replace rows without changing the table size.
+    if (displayed.length && gridBody) measureGrid();
   });
+
+  $effect(() => {
+    if (!canvas || !visibleWidth || !canvasHeight || !unknownColor) return;
+    const marks: RecordMark[] = [];
+    const firstDay = Math.max(0, Math.floor(left / dayWidth) - columnStart);
+    const lastDay = Math.min(
+      days.length,
+      Math.ceil((left + visibleWidth) / dayWidth) - columnStart
+    );
+    for (const [row, bounds] of rowBounds.entries()) {
+      if (bounds.bottom <= clipTop) continue;
+      if (bounds.top >= clipTop + canvasHeight) break;
+      const habit = displayed[row];
+      if (!habit) break;
+      const y = (bounds.top + bounds.bottom) / 2 - clipTop;
+      const automatic = automaticCompletionDays(
+        habit,
+        days.slice(firstDay, lastDay).map(({ key }) => key)
+      );
+      for (let index = firstDay; index < lastDay; index++) {
+        const day = days[index];
+        const status = recordStatus(habit, day.key);
+        const id = recordId(habit.id, day.key);
+        const isAutomatic = automatic.has(day.key);
+        marks.push({
+          id,
+          status,
+          y,
+          x: (columnStart + index + 0.5) * dayWidth - left,
+          color:
+            isAutomatic || status !== 'unknown'
+              ? habitColors[habit.color]
+              : unknownColor,
+          automatic: isAutomatic,
+          outlined: id === keyboardId
+        });
+      }
+    }
+    renderer.update({
+      canvas,
+      width: visibleWidth,
+      height: canvasHeight,
+      pixelRatio,
+      effectScale,
+      marks,
+      reduced: prefersReducedMotion.current
+    });
+  });
+
+  function measureGrid() {
+    if (!viewport || !gridBody) return;
+    const header = viewport.querySelector<HTMLTableRowElement>('thead tr');
+    dayWidth = header?.cells[2]?.getBoundingClientRect().width || recordPitch;
+    habitWidth = header?.cells[0]?.offsetWidth ?? 0;
+    visibleWidth = Math.max(0, viewport.clientWidth - habitWidth);
+    const body = gridBody.getBoundingClientRect();
+    rowBounds = Array.from(gridBody.rows, (row) => {
+      const rect = row.getBoundingClientRect();
+      return { top: rect.top - body.top, bottom: rect.bottom - body.top };
+    });
+    updateCanvasBounds();
+    left = viewport.scrollLeft;
+    updateColumns(left);
+  }
+
+  function updateCanvasBounds() {
+    if (!viewport || !gridBody) return;
+    const body = gridBody.getBoundingClientRect();
+    bodyTop = body.top - viewport.getBoundingClientRect().top;
+    // Bound the backing bitmap to the visible rows, with room for moving marks.
+    clipTop = Math.max(0, Math.floor(-body.top) - recordPitch);
+    canvasHeight = Math.max(
+      0,
+      Math.min(body.height, window.innerHeight - body.top + recordPitch) -
+        clipTop
+    );
+  }
+
+  function markPosition(event: MouseEvent): Point | undefined {
+    const bounds = layer?.getBoundingClientRect();
+    if (!bounds) return;
+    if (
+      event.clientX < bounds.left ||
+      event.clientX >= bounds.right ||
+      event.clientY < bounds.top ||
+      event.clientY >= bounds.bottom
+    )
+      return;
+    return {
+      x: event.clientX - bounds.left - overpullOffset,
+      y: event.clientY - bounds.top
+    };
+  }
+
+  function hitMark(point: Point) {
+    const row = rowBounds.findIndex(
+      (bounds) =>
+        point.y + clipTop >= bounds.top && point.y + clipTop < bounds.bottom
+    );
+    const habit = displayed[row];
+    const day = days[Math.floor((point.x + left) / dayWidth) - columnStart];
+    if (point.x >= 0 && habit && day) return { habit, day: day.key };
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (event.target !== viewport || !viewport || !keyboardHabit) return;
+    gridFocused = true;
+    const row = displayed.indexOf(keyboardHabit);
+    let column = keyboard?.column ?? Math.floor(left / dayWidth);
+    let nextRow = row;
+    switch (event.key) {
+      case 'ArrowLeft':
+        column--;
+        break;
+      case 'ArrowRight':
+        column++;
+        break;
+      case 'ArrowUp':
+        nextRow--;
+        break;
+      case 'ArrowDown':
+        nextRow++;
+        break;
+      case 'Enter':
+      case ' ':
+        if (keyboardDate)
+          void edits.cycle({ habit: keyboardHabit, day: keyboardDate.key });
+        event.preventDefault();
+        return;
+      default:
+        return;
+    }
+    nextRow = Math.max(0, Math.min(displayed.length - 1, nextRow));
+    column = Math.max(0, column);
+    keyboard = { habitId: displayed[nextRow].id, column };
+    if (column * dayWidth < left) viewport.scrollLeft = column * dayWidth;
+    else if ((column + 1) * dayWidth > left + visibleWidth)
+      viewport.scrollLeft = (column + 1) * dayWidth - visibleWidth;
+    gridBody?.rows[nextRow]?.cells[0].scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest'
+    });
+    event.preventDefault();
+  }
 
   function updateColumns(scrollLeft: number) {
     if (!dayWidth) return;
@@ -209,7 +380,7 @@
         ))
     )
       return;
-    if (overpullTimer !== undefined) window.clearTimeout(overpullTimer);
+    if (overpullTimer !== undefined) clearTimeout(overpullTimer);
     overpullTimer = undefined;
     viewport.classList.remove('returning-overpull');
     const wasAnimating = panFrame !== undefined;
@@ -266,8 +437,10 @@
     if (!viewport || !dragStart || dragStart.pointerId !== event.pointerId)
       return;
     const distance = event.clientX - dragStart.x;
-    if (Math.abs(distance) > 5) {
+    if (!didDrag && Math.abs(distance) > 5) {
       didDrag = true;
+      input.cancel();
+      renderer.hover();
       viewport.setPointerCapture(event.pointerId);
     }
     if (!didDrag) return;
@@ -281,26 +454,34 @@
 
   function setPanPosition(position: number) {
     if (!viewport) return;
-    panPosition = position;
-    viewport.scrollLeft = Math.max(0, position);
-    const overpull = position < 0 ? Math.min(64, -position * 0.55) : 0;
+    const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    panPosition = Math.min(position, max);
+    const scrollLeft = Math.max(0, panPosition);
+    if (viewport.scrollLeft !== scrollLeft) viewport.scrollLeft = scrollLeft;
+
+    // Hysteresis keeps pointer noise near the boundary from toggling the bounce.
+    const shouldOverpull = overpulling ? position < 4 : position < -4;
+    const overpull = shouldOverpull
+      ? Math.min(64, Math.max(0, -position) * 0.55)
+      : 0;
+    overpullOffset = overpull;
+    const wrapper = viewport.parentElement;
     if (overpull) {
-      if (overpullTimer !== undefined) window.clearTimeout(overpullTimer);
+      if (overpullTimer !== undefined) clearTimeout(overpullTimer);
       overpullTimer = undefined;
       viewport.classList.remove('returning-overpull');
-      viewport.style.setProperty('--pan-overpull', `${overpull}px`);
+      wrapper?.style.setProperty('--pan-overpull', `${overpull}px`);
       overpulling = true;
     } else if (overpulling) {
       overpulling = false;
       viewport.classList.add('returning-overpull');
-      viewport.style.setProperty('--pan-overpull', '0px');
+      wrapper?.style.setProperty('--pan-overpull', '0px');
       overpullTimer = window.setTimeout(() => {
         viewport?.classList.remove('returning-overpull');
-        viewport?.style.removeProperty('--pan-overpull');
+        wrapper?.style.removeProperty('--pan-overpull');
         overpullTimer = undefined;
       }, 180);
     }
-    cellEffects.queueMagnification();
   }
 
   function stopPanMotion() {
@@ -317,7 +498,7 @@
     function frame(time: number) {
       const elapsed = Math.min(time - previousTime, 32);
       previousTime = time;
-      velocity *= Math.exp(-elapsed / 325);
+      velocity = coastVelocity(velocity, elapsed);
       const position = panPosition + velocity * elapsed;
       if (position < 0) {
         setPanPosition(0);
@@ -357,217 +538,275 @@
     suppressClick = Boolean(drag?.active || (panning && didDrag));
     if (panning) {
       dragStart = undefined;
-      const first = panSamples[0];
-      const last = panSamples.at(-1);
-      const elapsed = first && last ? last.time - first.time : 0;
       const velocity =
-        event.type === 'pointerup' && didDrag && first && last && elapsed > 0
-          ? Math.max(
-              -2.5,
-              Math.min(2.5, (last.position - first.position) / elapsed)
-            )
-          : 0;
+        event.type === 'pointerup' && didDrag ? releaseVelocity(panSamples) : 0;
       panSamples = [];
       animatePan(velocity);
     }
     setTimeout(() => (suppressClick = false), 0);
   }
 
-  function cycleStatus(habit: Habit, day: Day) {
-    if (suppressClick) return;
-    const status = nextStatus(recordStatus(habit, day.key));
-    void onChange({ type: 'record', id: habit.id, day: day.key, status });
-  }
+  $effect(() => {
+    if (!viewport) return;
+    return () => {
+      stopPanMotion();
+      cancelNamePress();
+      if (overpullTimer !== undefined) clearTimeout(overpullTimer);
+      input.clear();
+      renderer.destroy();
+    };
+  });
 </script>
 
 <svelte:window
-  onpointermove={trackPointer}
-  onpointerout={clearPointer}
-  onblur={cellEffects.clearHover}
+  bind:devicePixelRatio={pixelRatio}
+  bind:innerWidth={windowWidth}
+  bind:innerHeight={windowHeight}
+  onscroll={updateCanvasBounds}
+  onpointermove={(event) => {
+    if (
+      (dragStart?.pointerId === event.pointerId && didDrag) ||
+      rowDrag?.active
+    )
+      renderer.hover();
+    else input.move(event);
+  }}
+  onpointerup={input.end}
+  onpointercancel={input.end}
+  onblur={input.clear}
 />
 
 {#if visible.length && days.length}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users can scroll the history region directly.) -->
-  <div
-    class="viewport"
-    class:overpulling
-    bind:this={viewport}
-    role="region"
-    aria-label="Daily habit records"
-    tabindex="0"
-    onpointerdown={(event) => {
-      if (event.isPrimary) heldName = undefined;
-      startPan(event);
-      cellEffects.startPress(event);
-    }}
-    onpointermove={(event) => {
-      if (
-        namePress?.pointerId === event.pointerId &&
-        Math.max(
-          Math.abs(event.clientX - namePress.x),
-          Math.abs(event.clientY - namePress.y)
-        ) > 5
-      )
+  <div class="relative">
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The history region is one keyboard-operated grid.) -->
+    <div
+      class="viewport"
+      data-history-scroll
+      class:overpulling
+      bind:this={viewport}
+      role="region"
+      aria-label="Daily habit records. Arrow keys move, Enter or Space changes status."
+      onfocus={() => {
+        gridFocused = viewport?.matches(':focus-visible') ?? false;
+        const first = Math.floor(left / dayWidth);
+        const last = Math.ceil((left + visibleWidth) / dayWidth);
+        if (
+          !keyboard ||
+          keyboard.column < first ||
+          keyboard.column >= last ||
+          !displayed.some((habit) => habit.id === keyboard?.habitId)
+        ) {
+          keyboard = { habitId: displayed[0].id, column: first };
+        }
+      }}
+      onblur={() => {
+        gridFocused = false;
+      }}
+      onkeydown={keydown}
+      oncontextmenu={(event) => {
+        const position = markPosition(event);
+        if (position && hitMark(position)) event.preventDefault();
+      }}
+      tabindex="0"
+      onpointerdown={(event) => {
+        if (!event.isPrimary) return;
+        heldName = undefined;
+        didDrag = false;
+        startPan(event);
+        input.start(event);
+      }}
+      onpointermove={(event) => {
+        if (
+          namePress?.pointerId === event.pointerId &&
+          Math.max(
+            Math.abs(event.clientX - namePress.x),
+            Math.abs(event.clientY - namePress.y)
+          ) > 5
+        )
+          cancelNamePress(event);
+        pan(event);
+      }}
+      onpointerup={(event) => {
         cancelNamePress(event);
-      pan(event);
-    }}
-    onpointerup={(event) => {
-      cancelNamePress(event);
-      cellEffects.releasePress(event);
-      endPan(event);
-    }}
-    onpointercancel={(event) => {
-      cancelNamePress(event);
-      cellEffects.releasePress(event);
-      endPan(event);
-    }}
-    onclickcapture={(event) => {
-      if ((suppressClick || heldName) && event.detail) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    }}
-    onscroll={(event) => {
-      onScroll();
-      updateColumns(event.currentTarget.scrollLeft);
-      cellEffects.queueMagnification();
-    }}
-  >
-    <table
-      aria-colcount={dayCount + 1}
-      style:--history-days={dayCount}
-      style:--days-before={columnStart}
-      style:--days-after={dayCount - columnEnd}
+        endPan(event);
+      }}
+      onpointercancel={(event) => {
+        cancelNamePress(event);
+        endPan(event);
+      }}
+      onclickcapture={(event) => {
+        if ((suppressClick || heldName) && event.detail) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+      onscroll={(event) => {
+        onScroll();
+        left = event.currentTarget.scrollLeft;
+        input.cancel();
+        updateColumns(left);
+      }}
     >
-      <colgroup>
-        <col class="habit-track-column" />
-        <col class="history-before" />
-        {#each days as day (day.key)}<col class="day-track-column" />{/each}
-        <col class="history-after" />
-      </colgroup>
-      <thead>
-        <tr>
-          <th scope="col" class="habit-column" aria-colindex="1">
-            <span class="sr-only">Habit</span>
-          </th>
-          <td aria-hidden="true"></td>
-          {#each days as day, index (day.key)}
-            <th
-              scope="col"
-              aria-colindex={columnStart + index + 2}
-              class="day-column"
-              class:today={day.key === today}
-              aria-label={day.label + (day.key === today ? ' (today)' : '')}
-            >
-              <span class="block text-xs">{day.weekday}</span>
-              <span class="block font-bold">
-                {String(day.number).padStart(2, '0')}
-              </span>
-            </th>
-          {/each}
-          <td aria-hidden="true"></td>
-        </tr>
-      </thead>
-      <tbody bind:this={gridBody}>
-        {#each displayed as habit (habit.id)}
-          {@const score = scoreFor(habit)}
-          <tr
-            class="habit-row"
-            class:dragging={rowDrag?.active && rowDrag.id === habit.id}
-            data-habit-id={habit.id}
-          >
-            <th scope="row" aria-colindex="1" class="habit-column">
-              <a
-                class="habit-name flex min-h-8 items-center gap-1.5 py-1"
-                draggable={false}
-                href={resolve('/habits') +
-                  '/?' +
-                  new URLSearchParams({ id: habit.id })}
-                aria-expanded={expandedHabitId === habit.id}
-                aria-keyshortcuts="Shift+F10 ContextMenu"
-                onpointerdown={(event) => startNamePress(event, habit)}
-                oncontextmenu={(event) => {
-                  event.preventDefault();
-                  if (
-                    namePress ||
-                    heldName === event.currentTarget ||
-                    (event instanceof PointerEvent &&
-                      event.pointerType === 'touch')
-                  )
-                    return;
-                  const point =
-                    event.clientX || event.clientY
-                      ? { x: event.clientX, y: event.clientY }
-                      : undefined;
-                  onOpenMenu(event.currentTarget, habit, point);
-                }}
-                onkeydown={(event) => {
-                  if (
-                    event.key !== 'ContextMenu' &&
-                    !(event.shiftKey && event.key === 'F10')
-                  )
-                    return;
-                  event.preventDefault();
-                  onOpenMenu(event.currentTarget, habit);
-                }}
-              >
-                <span
-                  class="score-ring grid size-3.5 shrink-0 place-items-center rounded-full"
-                  style:--score={(score ?? 0) * 100 + '%'}
-                  title={score === undefined
-                    ? 'No score yet'
-                    : 'Habit score · ' + percent(score)}
-                >
-                  <span class="sr-only">Score {percent(score)}.</span>
-                </span>
-                <span
-                  class="line-clamp-2 text-sm leading-tight font-normal break-words"
-                >
-                  {habit.name}
-                </span>
-              </a>
+      <table
+        aria-colcount={dayCount + 1}
+        style:--history-days={dayCount}
+        style:--days-before={columnStart}
+        style:--days-after={dayCount - columnEnd}
+      >
+        <colgroup>
+          <col class="habit-track-column" />
+          <col class="history-before" />
+          {#each days as day (day.key)}<col class="day-track-column" />{/each}
+          <col class="history-after" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th scope="col" class="habit-column" aria-colindex="1">
+              <span class="sr-only">Habit</span>
             </th>
             <td aria-hidden="true"></td>
             {#each days as day, index (day.key)}
-              {@const status = recordStatus(habit, day.key)}
-              <td
-                class:today={day.key === today}
+              <th
+                scope="col"
                 aria-colindex={columnStart + index + 2}
+                class="day-column"
+                class:today={day.key === today}
+                aria-label={day.label + (day.key === today ? ' (today)' : '')}
               >
-                <button
-                  type="button"
-                  class={`record-button ${status}`}
-                  aria-label={`${habit.name}, ${day.label}: ${statuses[status]}`}
-                  onclick={() => cycleStatus(habit, day)}
-                >
-                  <span
-                    class="record-square"
-                    style:--record-default-scale={status === 'unknown'
-                      ? unknownDefaultScale
-                      : recordedDefaultScale}
-                  ></span>
-                </button>
-              </td>
+                <span class="block text-xs">{day.weekday}</span>
+                <span class="block font-bold">
+                  {day.number}
+                </span>
+              </th>
             {/each}
             <td aria-hidden="true"></td>
           </tr>
-        {/each}
-      </tbody>
-    </table>
+        </thead>
+        <tbody bind:this={gridBody}>
+          {#each displayed as habit (habit.id)}
+            {@const goal = habitGoalProgress(habit, today)}
+            <tr
+              class="habit-row"
+              class:dragging={rowDrag?.active && rowDrag.id === habit.id}
+              style:--habit-color={habitColors[habit.color]}
+              style:--goal-diameter={recordPitch * recordedDefaultScale + 'px'}
+              data-habit-id={habit.id}
+            >
+              <th scope="row" aria-colindex="1" class="habit-column">
+                <a
+                  class="habit-name flex min-h-8 items-center gap-3 py-1"
+                  draggable={false}
+                  href={resolve('/habits') +
+                    '/?' +
+                    new URLSearchParams({ id: habit.id })}
+                  aria-expanded={expandedHabitId === habit.id}
+                  aria-keyshortcuts="Shift+F10 ContextMenu"
+                  onpointerdown={(event) => startNamePress(event, habit)}
+                  oncontextmenu={(event) => {
+                    event.preventDefault();
+                    if (
+                      namePress ||
+                      heldName === event.currentTarget ||
+                      (event instanceof PointerEvent &&
+                        event.pointerType === 'touch')
+                    )
+                      return;
+                    const point =
+                      event.clientX || event.clientY
+                        ? { x: event.clientX, y: event.clientY }
+                        : undefined;
+                    onOpenMenu(event.currentTarget, habit, point);
+                  }}
+                  onkeydown={(event) => {
+                    if (
+                      event.key !== 'ContextMenu' &&
+                      !(event.shiftKey && event.key === 'F10')
+                    )
+                      return;
+                    event.preventDefault();
+                    onOpenMenu(event.currentTarget, habit);
+                  }}
+                >
+                  <span
+                    class="goal-progress"
+                    aria-hidden="true"
+                    style:--goal-progress={goal.scale * 100 + '%'}
+                  ></span>
+                  <span
+                    class="line-clamp-2 text-sm leading-tight font-normal break-words"
+                  >
+                    {habit.name}
+                  </span>
+                  <span class="sr-only">
+                    , {goal.completed} of {goal.target}
+                    {goal.period}
+                  </span>
+                </a>
+              </th>
+              <td aria-hidden="true" colspan={days.length + 2}></td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <div
+      class="record-layer"
+      bind:this={layer}
+      style:left={habitWidth + 'px'}
+      style:top={bodyTop + clipTop + 'px'}
+      style:height={canvasHeight + 'px'}
+    >
+      <canvas
+        bind:this={canvas}
+        aria-hidden="true"
+        style:width={visibleWidth + 'px'}
+        style:height={canvasHeight + 'px'}
+      ></canvas>
+    </div>
+    {#if gridFocused && keyboardHabit && keyboardDate}
+      <span class="sr-only" aria-live="polite">
+        {keyboardHabit.name}, {keyboardDate.label}: {statuses[
+          recordStatus(keyboardHabit, keyboardDate.key)
+        ]}
+      </span>
+    {/if}
   </div>
 {:else}
   {@render empty()}
 {/if}
 
 <style>
-  .score-ring {
-    background: conic-gradient(var(--done) var(--score), var(--line) 0);
+  .record-layer {
+    position: absolute;
+    right: 0;
+    overflow: hidden;
+    pointer-events: none;
   }
-  .score-ring::before {
-    content: '';
-    width: 10px;
-    height: 10px;
+  .record-layer canvas {
+    display: block;
+    transform: translateX(var(--pan-overpull, 0px));
+  }
+  .viewport:global(.returning-overpull) + .record-layer canvas {
+    transition: transform 180ms ease-out;
+  }
+  .habit-name {
+    transition: color var(--motion-feedback);
+  }
+  .goal-progress {
+    display: block;
+    width: var(--goal-diameter);
+    height: var(--goal-diameter);
+    flex: none;
     border-radius: 50%;
-    background: var(--page);
+    background: conic-gradient(
+      var(--habit-color) 0 var(--goal-progress),
+      color-mix(in srgb, var(--habit-color) 25%, transparent)
+        var(--goal-progress) 100%
+    );
+    transition: --goal-progress var(--motion-feedback);
+  }
+  .habit-name:hover,
+  .habit-name:focus-visible {
+    color: var(--habit-color);
   }
 </style>

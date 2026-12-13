@@ -20,9 +20,24 @@ export const frequencies = {
 } as const;
 
 export type Frequency = keyof typeof frequencies;
+
+export const habitColors = {
+  Red: '#EF4444',
+  Orange: '#F97316',
+  Yellow: '#EAB308',
+  Green: '#22C55E',
+  Blue: '#3B82F6',
+  Indigo: '#6366F1',
+  Violet: '#8B5CF6'
+} as const;
+
+export type HabitColor = keyof typeof habitColors;
+export const defaultHabitColor: HabitColor = 'Blue';
+
 export type HabitDetails = {
   name: string;
   description: string;
+  color: HabitColor;
   frequency: Frequency;
   times: number;
   days: number;
@@ -81,6 +96,93 @@ export function recordStatus(habit: Habit, day: string): Status {
   return status && Object.hasOwn(statuses, status) ? status : 'unknown';
 }
 
+const millisecondsPerDay = 86_400_000;
+
+function goalTarget(habit: Habit) {
+  switch (habit.frequency) {
+    case 'daily':
+      return 7;
+    case 'alternate':
+      return 4;
+    case 'weekly':
+      return 1;
+    case 'twice':
+      return 2;
+    case 'three':
+      return 3;
+    case 'five':
+      return 5;
+    case 'monthly':
+      return 1;
+    case 'custom':
+      return Math.max(
+        1,
+        Math.ceil((Math.max(1, habit.times) * 7) / Math.max(1, habit.days))
+      );
+  }
+}
+
+function goalDayNumber(day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  const date = Date.parse(`${day}T00:00:00Z`);
+  if (
+    !Number.isFinite(date) ||
+    new Date(date).toISOString().slice(0, 10) !== day
+  )
+    return undefined;
+  return date / millisecondsPerDay;
+}
+
+function goalPeriodKey(habit: Habit, day: string) {
+  const dayNumber = goalDayNumber(day);
+  if (dayNumber === undefined) return undefined;
+  if (habit.frequency === 'monthly') return `month:${day.slice(0, 7)}`;
+
+  const weekday = new Date(dayNumber * millisecondsPerDay).getUTCDay();
+  const mondayOffset = (weekday + 6) % 7;
+  return `week:${dayNumber - mondayOffset}`;
+}
+
+function goalPeriodLabel(habit: Habit) {
+  return habit.frequency === 'monthly' ? 'this month' : 'this week';
+}
+
+export function habitGoalProgress(habit: Habit, today: string) {
+  const period = goalPeriodKey(habit, today);
+  const target = goalTarget(habit);
+  const completed = Object.entries(habit.records).filter(
+    ([day, status]) =>
+      period !== undefined &&
+      status === 'done' &&
+      goalPeriodKey(habit, day) === period
+  ).length;
+
+  return {
+    completed,
+    target,
+    scale: Math.min(1, completed / target),
+    period: goalPeriodLabel(habit)
+  };
+}
+
+export function automaticCompletionDays(habit: Habit, days: string[]) {
+  const completed = new Map<string, number>();
+  for (const [day, status] of Object.entries(habit.records)) {
+    if (status !== 'done') continue;
+    const period = goalPeriodKey(habit, day);
+    if (period) completed.set(period, (completed.get(period) ?? 0) + 1);
+  }
+
+  const target = goalTarget(habit);
+  return new Set(
+    days.filter((day) => {
+      if (recordStatus(habit, day) !== 'unknown') return false;
+      const period = goalPeriodKey(habit, day);
+      return period !== undefined && (completed.get(period) ?? 0) >= target;
+    })
+  );
+}
+
 const statusCycle = ['unknown', 'done', 'missed', 'skipped'] as const;
 
 export function nextStatus(status: Status): Status {
@@ -126,32 +228,71 @@ export function applyHabitChange(
 export function sampleHabits(today: string): Habit[] {
   const samples = [
     {
-      name: 'Read',
+      name: 'Solve a math problem',
       frequency: 'daily',
       pattern: 'ddddsdmdudud',
-      description: 'Read a few pages.'
+      description: 'Solve one math problem.'
     },
-    { name: 'Walk outside', frequency: 'daily', pattern: 'dmdsddudduud' },
-    { name: 'Write in journal', frequency: 'five', pattern: 'udddmdduusud' },
-    { name: 'Stretch', frequency: 'alternate', pattern: 'ududsdududud' },
-    { name: 'Review the week', frequency: 'weekly', pattern: 'uusuuuduuuuu' },
-    { name: 'Practice a language', frequency: 'twice', pattern: 'umuduuuduudu' }
+    {
+      name: 'Go for a short walk',
+      frequency: 'daily',
+      pattern: 'dmdsddudduud'
+    },
+    { name: 'Take a screen break', frequency: 'five', pattern: 'udddmdduusud' },
+    {
+      name: 'Write some code',
+      frequency: 'alternate',
+      pattern: 'ududsdududud'
+    },
+    {
+      name: 'Practice an instrument',
+      frequency: 'weekly',
+      pattern: 'uusuuuduuuuu'
+    },
+    { name: 'Draw something', frequency: 'twice', pattern: 'umuduuuduudu' }
   ] as const;
 
-  const days = recentDays(today, 12);
+  const days = recentDays(today, 366);
   const marks = { d: 'done', m: 'missed', s: 'skipped' } as const;
+  const completionRates = [84, 78, 72, 60, 45, 53];
+  const colors: HabitColor[] = [
+    'Red',
+    'Orange',
+    'Yellow',
+    'Green',
+    'Blue',
+    'Violet'
+  ];
 
   return samples.map(({ name, frequency, pattern, ...sample }, index) => {
     const records: Habit['records'] = {};
     days.forEach(({ key }, dayIndex) => {
       const mark = pattern[dayIndex];
-      if (mark === 'd' || mark === 'm' || mark === 's')
-        records[key] = marks[mark];
+      if (dayIndex < pattern.length) {
+        if (mark === 'd' || mark === 'm' || mark === 's')
+          records[key] = marks[mark];
+        return;
+      }
+
+      // Seed the example with the date and habit so older records stay consistent.
+      const daySeed = Number(key.replaceAll('-', ''));
+      const dayHash = Math.imul(daySeed ^ (daySeed >>> 16), 0x45d9f3b);
+      const dayRoll = ((dayHash ^ (dayHash >>> 16)) >>> 0) % 100;
+      if (dayRoll >= 50) return;
+
+      const seed = daySeed * samples.length + index;
+      const mixed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
+      const roll = ((mixed ^ (mixed >>> 16)) >>> 0) % 100;
+      if (index === dayRoll % samples.length || roll < completionRates[index])
+        records[key] = 'done';
+      else if (roll < 90) records[key] = 'missed';
+      else if (roll < 95) records[key] = 'skipped';
     });
 
     return {
       id: `sample-${index}`,
       name,
+      color: colors[index] ?? defaultHabitColor,
       frequency,
       description: 'description' in sample ? sample.description : '',
       times: 1,

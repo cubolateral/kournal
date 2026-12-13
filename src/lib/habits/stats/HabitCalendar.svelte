@@ -1,13 +1,30 @@
 <script lang="ts">
+  import { effectScaleForViewport } from '../cellEffects';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { getJournal } from '../journal';
+  import { prefersReducedMotion } from 'svelte/motion';
   import {
-    nextStatus,
+    createRecordCanvas,
+    observeRecordPalette,
+    recordPitch as pitch,
+    type Point,
+    type RecordMark
+  } from '../recordCanvas';
+  import {
+    createRecordEdits,
+    createRecordInput,
+    recordId
+  } from '../recordInput';
+  import {
+    automaticCompletionDays,
+    habitColors,
     recordStatus,
     statuses,
     type Habit,
     type HabitChange
   } from '../model';
-  import { dateKey, dayNumber, formatDate, weekdayIndex } from './statistics';
   import { pan } from '../pan';
+  import { dateKey, dayNumber, formatDate, weekdayIndex } from './statistics';
 
   let {
     habit,
@@ -18,159 +35,235 @@
     today: string;
     onChange: (change: HabitChange) => Promise<boolean>;
   } = $props();
+  const journal = getJournal();
+  onMount(async () => {
+    const savedLeft = journal.historyScroll(habit.id);
+    if (!savedLeft) return;
+    left = savedLeft;
+    await tick();
+    if (viewport) viewport.scrollLeft = savedLeft;
+  });
 
-  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  let weekCount = $state(13);
+  const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const headerHeight = 32;
+  const height = headerHeight + weekdays.length * pitch;
   const last = $derived(dayNumber(today));
-  const currentWeek = $derived(last - weekdayIndex(last));
-  const weeks = $derived(
-    Array.from({ length: weekCount }, (_, index) => {
-      const start = currentWeek - index * 7;
-      const end = Math.min(start + 6, last);
-      return {
-        index,
-        days: Array.from(
-          { length: Math.max(0, end - start + 1) },
-          (_, day) => end - day
-        ),
-        month: formatDate(end, { month: 'short' }),
-        showMonth:
-          index === 0 ||
-          formatDate(end, { month: 'numeric', year: 'numeric' }) !==
-            formatDate(Math.min(start - 1, last), {
-              month: 'numeric',
-              year: 'numeric'
-            })
-      };
-    })
+  const monday = $derived(last - weekdayIndex(last));
+  const color = $derived(habitColors[habit.color]);
+
+  let canvas = $state<HTMLCanvasElement>();
+  let viewport = $state<HTMLDivElement>();
+  let width = $state(0);
+  let left = $state(0);
+  let pixelRatio = $state(1);
+  let windowWidth = $state(720);
+  let windowHeight = $state(720);
+  const effectScale = $derived(
+    effectScaleForViewport(windowWidth, windowHeight)
+  );
+  let keyboardDay = $state<number>();
+  let palette = $state({ ink: '', muted: '', unknown: '', page: '' });
+  const scrollWidth = $derived(
+    Math.ceil((left + width) / pitch) * pitch + 16 * pitch
+  );
+  const firstColumn = $derived(Math.floor(left / pitch));
+  const lastColumn = $derived(Math.ceil((left + width) / pitch));
+  const weeks = $derived.by(() => {
+    if (!Number.isFinite(monday)) return [];
+    return Array.from({ length: lastColumn - firstColumn + 1 }, (_, index) => {
+      const column = firstColumn + index;
+      const week = monday - column * 7;
+      const day = Number(dateKey(week).slice(-2));
+      const number = String(day);
+      const month =
+        column === 0 || day <= 7 ? formatDate(week, { month: 'short' }) : '';
+      return { column, week, number, month };
+    });
+  });
+  const cursor = $derived(keyboardDay ?? last);
+
+  const renderer = createRecordCanvas();
+  const edits = createRecordEdits(
+    (change) => onChange(change),
+    renderer.ripple
+  );
+  const input = createRecordInput(
+    renderer,
+    position,
+    (point) => {
+      const day = dateAt(point);
+      return day === undefined ? undefined : { habit, day: dateKey(day) };
+    },
+    edits.cycle
   );
 
-  function loadOlder() {
-    weekCount += 13;
+  $effect(() =>
+    observeRecordPalette((value) => {
+      palette = value;
+    })
+  );
+  $effect(() => {
+    const currentHabit = habit;
+    edits.observe(() => currentHabit);
+  });
+
+  $effect(() => {
+    if (!canvas || !width || !palette.page) return;
+    const marks: RecordMark[] = [];
+    const labels: {
+      x: number;
+      month: string;
+      number: string;
+    }[] = [];
+    const colors = palette;
+    const automatic = automaticCompletionDays(
+      habit,
+      weeks.flatMap(({ week }) => weekdays.map((_, row) => dateKey(week + row)))
+    );
+    for (const { column, week, number, month } of weeks) {
+      const x = (column + 1.5) * pitch - left;
+      labels.push({
+        x,
+        month,
+        number
+      });
+      for (const [row] of weekdays.entries()) {
+        const day = week + row;
+        const key = dateKey(day);
+        const status = recordStatus(habit, key);
+        const isAutomatic = automatic.has(key);
+        marks.push({
+          id: recordId(habit.id, key),
+          x,
+          y: headerHeight + (row + 0.5) * pitch,
+          status,
+          color: isAutomatic || status !== 'unknown' ? color : colors.unknown,
+          automatic: isAutomatic,
+          outlined: day === keyboardDay
+        });
+      }
+    }
+
+    renderer.update({
+      canvas,
+      width,
+      height,
+      pixelRatio,
+      effectScale,
+      marks,
+      reduced: prefersReducedMotion.current,
+      drawLabels(context) {
+        context.font = '11.2px Hack, monospace';
+        context.textAlign = 'center';
+        context.textBaseline = 'middle';
+        context.fillStyle = colors.muted;
+        for (const { x, month, number } of labels) {
+          if (month) context.fillText(month, x, 8);
+          context.fillText(number, x, 24);
+        }
+        context.fillStyle = colors.page;
+        context.fillRect(0, 0, pitch, height);
+        context.fillStyle = colors.muted;
+        for (const [row, weekday] of weekdays.entries()) {
+          context.fillText(
+            weekday,
+            pitch / 2,
+            headerHeight + (row + 0.5) * pitch
+          );
+        }
+      }
+    });
+  });
+
+  function position(event: PointerEvent): Point | undefined {
+    const bounds = canvas?.getBoundingClientRect();
+    if (!bounds) return;
+    const x = event.clientX - bounds.left,
+      y = event.clientY - bounds.top;
+    if (x >= 0 && x < width && y >= 0 && y < height) return { x, y };
   }
+
+  function dateAt(point: Point) {
+    if (point.x < pitch || point.y < headerHeight) return;
+    const column = Math.floor((point.x + left - pitch) / pitch);
+    const day =
+      monday - column * 7 + Math.floor((point.y - headerHeight) / pitch);
+    if (day <= last) return day;
+  }
+
+  function keydown(event: KeyboardEvent) {
+    const offsets: Record<string, number> = {
+      ArrowLeft: 7,
+      ArrowRight: -7,
+      ArrowUp: -1,
+      ArrowDown: 1
+    };
+    const offset = offsets[event.key];
+    if (offset) {
+      keyboardDay = Math.min(last, cursor + offset);
+      const column = Math.floor((monday - keyboardDay + 6) / 7);
+      const x = (column + 1) * pitch;
+      if (x < left + pitch) viewport!.scrollLeft = x - pitch;
+      else if (x + pitch > left + width)
+        viewport!.scrollLeft = x + pitch - width;
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      void edits.cycle({ habit, day: dateKey(cursor) });
+    } else return;
+    event.preventDefault();
+  }
+
+  onDestroy(() => {
+    input.clear();
+    renderer.destroy();
+  });
 </script>
 
-<section class="min-w-0">
-  <h2 class="text-sm font-bold">Calendar</h2>
+<svelte:window
+  bind:devicePixelRatio={pixelRatio}
+  bind:innerWidth={windowWidth}
+  bind:innerHeight={windowHeight}
+  onpointermove={input.move}
+  onpointerup={input.end}
+  onpointercancel={input.end}
+  onblur={input.clear}
+/>
 
+<section>
+  <h2>Calendar</h2>
   <div
-    class="mt-2 overflow-x-auto pan-rail"
-    use:pan={{ onReachEnd: loadOlder }}
+    class="mt-3 overflow-x-auto select-none [scrollbar-width:none]"
+    data-history-scroll
+    bind:this={viewport}
+    bind:clientWidth={width}
+    use:pan
+    onscroll={(event) => {
+      left = event.currentTarget.scrollLeft;
+      input.cancel();
+    }}
   >
-    <div class="calendar-grid" style:--weeks={weekCount}>
-      {#each weeks as week (week.index)}
-        {#if week.showMonth}
-          <span
-            class="calendar-month"
-            style:grid-column={week.index + 1}
-            style:grid-row="1"
-          >
-            {week.month}
-          </span>
-        {/if}
-        {#each week.days as day (day)}
-          {@const key = dateKey(day)}
-          {@const status = recordStatus(habit, key)}
-          {@const label =
-            formatDate(day, { dateStyle: 'full' }) + ', ' + statuses[status]}
-          <button
-            type="button"
-            class="calendar-day"
-            class:unknown={status === 'unknown'}
-            class:done={status === 'done'}
-            class:missed={status === 'missed'}
-            class:skipped={status === 'skipped'}
-            aria-current={key === today ? 'date' : undefined}
-            aria-label={label}
-            title={label}
-            style:grid-column={week.index + 1}
-            style:grid-row={weekdayIndex(day) + 2}
-            onclick={() =>
-              void onChange({
-                type: 'record',
-                id: habit.id,
-                day: key,
-                status: nextStatus(status)
-              })}
-          >
-            {Number(key.slice(-2))}
-          </button>
-        {/each}
-      {/each}
-      {#each weekdays as weekday, index (weekday)}
-        <span
-          class="calendar-weekday"
-          style:grid-column={weekCount + 1}
-          style:grid-row={index + 2}
-        >
-          {weekday}
-        </span>
-      {/each}
+    <div style:width={scrollWidth + 'px'}>
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (The canvas is one keyboard-operated calendar.) -->
+      <canvas
+        class="sticky left-0 block focus-visible:outline-offset-[-2px]"
+        bind:this={canvas}
+        style:-webkit-touch-callout="none"
+        style:width={width + 'px'}
+        style:height={height + 'px'}
+        tabindex="0"
+        aria-label="Habit calendar. Arrow keys move, Enter or Space changes status."
+        onkeydown={keydown}
+        onpointerdown={(event) => {
+          keyboardDay = undefined;
+          input.start(event);
+        }}
+        oncontextmenu={(event) => event.preventDefault()}
+        onblur={() => (keyboardDay = undefined)}
+      ></canvas>
     </div>
   </div>
+  <span class="sr-only" aria-live="polite">
+    {formatDate(cursor, { dateStyle: 'full' })} · {statuses[
+      recordStatus(habit, dateKey(cursor))
+    ]}
+  </span>
 </section>
-
-<style>
-  .pan-rail {
-    cursor: grab;
-    scrollbar-width: none;
-  }
-  .pan-rail:active {
-    cursor: grabbing;
-  }
-  .pan-rail::-webkit-scrollbar {
-    display: none;
-  }
-  .calendar-grid {
-    display: grid;
-    width: max-content;
-    grid-template-columns: repeat(var(--weeks), 32px) 28px;
-    grid-template-rows: 1rem repeat(7, 32px);
-    gap: 0;
-    padding: 2px 0;
-  }
-  .calendar-month,
-  .calendar-weekday {
-    align-self: center;
-    padding-left: 2px;
-    color: var(--muted);
-    font-size: 0.62rem;
-  }
-  .calendar-month {
-    overflow: hidden;
-    text-overflow: clip;
-    white-space: nowrap;
-  }
-  .calendar-day {
-    display: grid;
-    width: 32px;
-    height: 32px;
-    place-items: center;
-    background: color-mix(in srgb, var(--line) 28%, var(--page));
-    color: var(--ink);
-    font-size: 0.65rem;
-  }
-  .calendar-day.unknown {
-    background: transparent;
-    color: var(--ink);
-  }
-  .calendar-day.done {
-    background: var(--done);
-    color: #000;
-  }
-  .calendar-day.missed {
-    background: var(--missed);
-    color: #000;
-  }
-  .calendar-day.skipped {
-    background: var(--skipped);
-    color: #000;
-  }
-  .calendar-day:hover {
-    opacity: 0.7;
-  }
-  .calendar-day[aria-current='date'] {
-    font-weight: bold;
-    text-decoration: underline;
-  }
-</style>

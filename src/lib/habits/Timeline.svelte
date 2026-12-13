@@ -3,6 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { getJournal } from '$lib/habits/journal';
+  import { habitColors, type Habit } from '$lib/habits/model';
   import {
     dayNumber,
     formatDate,
@@ -10,6 +11,7 @@
   } from '$lib/habits/stats/statistics';
   import {
     circleScale,
+    effectScaleForViewport,
     recordedCircleRadius,
     recordedDefaultScale,
     selectedPressDuration,
@@ -17,33 +19,53 @@
     selectedPressScale,
     selectedReleaseDuration,
     springResponse,
+    selectionGap,
+    selectionLineWidth,
     stepSpring,
+    unknownDefaultScale,
     unknownReach
   } from '$lib/habits/cellEffects';
 
   const journal = getJournal();
-  const selectionGap = 2;
   const canvasBleedX = 28;
   const canvasBleedY = 28;
   const dragThreshold = 5;
-  const repulsionReachPx = 128;
-  const repulsionForcePx = 32;
+
   const exampleBirthDate = '2000-01-01';
   const lifeWeeks = 90 * 52;
   const monthsInYear = 12;
   const daysInGrid = 31;
   const labelSize = 24;
+  const yearMinHabitScale = 0.4;
+  const yearMaxHabitScale = 0.75;
+  const filterDuration = 240;
   const view = $derived(initialView);
   type Point = { x: number; y: number };
 
   let canvas = $state<HTMLCanvasElement>();
   let columnLabels = $state<HTMLDivElement>();
   let rowLabels = $state<HTMLDivElement>();
-  let gridWidth = $state(0);
-  let gridHeight = $state(0);
+  let layoutWidth = $state(0);
+  let layoutHeight = $state(0);
+  let headingWidth = $state(0);
+  let lifeGridWidth = $state(0);
+  let lifeGridHeight = $state(0);
+  const gridWidth = $derived(
+    view === 'year' ? Math.max(0, layoutWidth - headingWidth) : lifeGridWidth
+  );
+  const gridHeight = $derived(view === 'year' ? layoutHeight : lifeGridHeight);
   let pixelRatio = $state(1);
+  let windowWidth = $state(720);
+  let windowHeight = $state(720);
+  const effectScale = $derived(
+    effectScaleForViewport(windowWidth, windowHeight)
+  );
   let palette = $state({ ink: '', unknown: '' });
   let selectedDay = $state<number>();
+  let hiddenHabits = $state(new Set<string>());
+  type HabitSnapshot = { days: Map<number, Habit[]>; total: number };
+  type WeightedSnapshot = { snapshot: HabitSnapshot; weight: number };
+  let filterTransition: { from: WeightedSnapshot[]; start: number } | undefined;
   let pointer: Point | undefined;
   let lastDrawnPointer: Point | undefined;
   let releasedDrag: Point | undefined;
@@ -63,6 +85,7 @@
   let previousYearLandscape = false;
 
   const landscape = new MediaQuery('orientation: landscape');
+  const reducedMotion = new MediaQuery('prefers-reduced-motion: reduce');
   const yearLandscape = $derived(view === 'year' && landscape.current);
   const today = $derived(dayNumber(journal.today));
   const year = $derived(Number(journal.today.slice(0, 4)));
@@ -101,6 +124,8 @@
   const lifeSummary = $derived(
     `${elapsed.toLocaleString()} / ${lifeWeeks.toLocaleString()} weeks · ${percentage}%`
   );
+  const repulsionReachPx = $derived(unknownReach * effectScale);
+  const repulsionForcePx = $derived(repulsionReachPx / 4);
   const bleedX = $derived(Math.min(canvasBleedX, gridWidth * 0.12));
   const bleedY = $derived(Math.min(canvasBleedY, gridHeight * 0.12));
   const labelSpace = $derived(view === 'year' ? labelSize : 0);
@@ -141,6 +166,8 @@
   const height = $derived(rows * cell);
   const canvasWidth = $derived(mapWidth + bleedX * 2);
   const canvasHeight = $derived(height + bleedY * 2);
+  const yearMapWidth = $derived(canvasWidth + labelSpace);
+  const yearHeadingTop = $derived((gridHeight - canvasHeight) / 2 + bleedY);
   const paddingX = $derived(Math.max(0, repulsionForcePx * 1.5 - bleedX));
   const paddingY = $derived(Math.max(0, repulsionForcePx * 1.5 - bleedY));
   const surfaceWidth = $derived(canvasWidth + paddingX * 2);
@@ -151,17 +178,99 @@
   const bitmapHeight = $derived(
     Math.round(surfaceHeight * Math.min(pixelRatio, 3))
   );
-  const selectionLineWidth = $derived(Math.max(1, cell * 0.045));
+  const selectionStroke = $derived(selectionLineWidth(cell));
   const selectedDate = $derived(
     selectedDay === undefined ? undefined : dateAt(selectedDay)
   );
+  const orderedHabits = $derived(
+    [...journal.habits].sort(
+      (a, b) =>
+        Number(a.archived) - Number(b.archived) ||
+        a.order.localeCompare(b.order) ||
+        a.id.localeCompare(b.id)
+    )
+  );
+  const activeHabits = $derived(
+    view === 'year'
+      ? orderedHabits.filter((habit) => !hiddenHabits.has(habit.id))
+      : []
+  );
+  const habitSnapshot = $derived.by((): HabitSnapshot => {
+    const days = new Map<number, Habit[]>();
+
+    for (const habit of activeHabits) {
+      for (const [key, status] of Object.entries(habit.records)) {
+        if (status !== 'done' || !key.startsWith(`${year}-`)) continue;
+        const date = dayNumber(key);
+        const completed = days.get(date);
+        if (completed) completed.push(habit);
+        else days.set(date, [habit]);
+      }
+    }
+    return { days, total: activeHabits.length };
+  });
+
+  function snapshotWeights(time: number): WeightedSnapshot[] {
+    const target = { snapshot: habitSnapshot, weight: 1 };
+    if (!filterTransition || reducedMotion.current) return [target];
+
+    const progress = Math.max(
+      0,
+      Math.min(1, (time - filterTransition.start) / filterDuration)
+    );
+    if (progress >= 1) return [target];
+
+    const eased = progress ** 2 * (3 - 2 * progress);
+    return [
+      ...filterTransition.from
+        .map(({ snapshot, weight }) => ({
+          snapshot,
+          weight: weight * (1 - eased)
+        }))
+        .filter(({ weight }) => weight > 0.001),
+      { ...target, weight: eased }
+    ];
+  }
+
+  function toggleHabit(id: string) {
+    const time = performance.now();
+    filterTransition = reducedMotion.current
+      ? undefined
+      : { from: snapshotWeights(time), start: time };
+    const next = new Set(hiddenHabits);
+    if (!next.delete(id)) next.add(id);
+    hiddenHabits = next;
+    requestDraw();
+  }
 
   function dateAt(index: number) {
     return view === 'year' ? yearDays[index] : birthDay + index * 7;
   }
 
   function dotScale(distance: number, unknown: boolean) {
-    return circleScale(distance, unknown);
+    return circleScale(
+      distance,
+      unknown ? 'unknown' : 'done',
+      repulsionReachPx
+    );
+  }
+
+  function habitScaleBonus(snapshot: HabitSnapshot, date: number) {
+    if (date > today) return unknownDefaultScale;
+    if (snapshot.total === 0) return yearMaxHabitScale;
+    const proportion = (snapshot.days.get(date)?.length ?? 0) / snapshot.total;
+    return (
+      yearMinHabitScale + (yearMaxHabitScale - yearMinHabitScale) * proportion
+    );
+  }
+
+  function dayBaseScale(snapshots: WeightedSnapshot[], date: number) {
+    if (view === 'life') return dotScale(Infinity, date > today);
+    return snapshots.reduce(
+      (sum, { snapshot, weight }) =>
+        sum + habitScaleBonus(snapshot, date) * weight,
+      0
+    );
   }
 
   function requestDraw() {
@@ -218,8 +327,82 @@
   function drawDots(context: CanvasRenderingContext2D, paths: Path2D[]) {
     context.fillStyle = palette.ink;
     context.fill(paths[0]);
-    context.fillStyle = palette.unknown;
+    context.fillStyle = baseDotColor(true);
     context.fill(paths[1]);
+  }
+
+  function baseDotColor(unknown: boolean) {
+    return unknown ? palette.unknown : palette.ink;
+  }
+
+  function habitPaint(
+    context: CanvasRenderingContext2D,
+    habits: Habit[],
+    x: number,
+    y: number,
+    radius: number
+  ) {
+    if (habits.length === 1) return habitColors[habits[0].color];
+
+    const gradient = context.createLinearGradient(x - radius, y, x + radius, y);
+    habits.forEach((habit, index) => {
+      gradient.addColorStop(
+        (index + 0.5) / habits.length,
+        habitColors[habit.color]
+      );
+    });
+    return gradient;
+  }
+
+  function drawHabitDot(
+    context: CanvasRenderingContext2D,
+    habits: Habit[],
+    x: number,
+    y: number,
+    radius: number
+  ) {
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = habitPaint(context, habits, x, y, radius);
+    context.fill();
+  }
+
+  function paintDay(
+    context: CanvasRenderingContext2D,
+    snapshots: WeightedSnapshot[],
+    date: number,
+    x: number,
+    y: number,
+    radius: number,
+    outline = false
+  ) {
+    context.beginPath();
+    context.arc(
+      x,
+      y,
+      radius + (outline ? selectionGap + selectionStroke / 2 : 0),
+      0,
+      Math.PI * 2
+    );
+    let totalWeight = 0;
+    for (const { snapshot, weight } of snapshots) {
+      if (!weight) continue;
+      totalWeight += weight;
+      const habits = snapshot.days.get(date);
+      const paint = habits
+        ? habitPaint(context, habits, x, y, radius)
+        : baseDotColor(date > today);
+      context.globalAlpha = weight / totalWeight;
+      if (outline) {
+        context.strokeStyle = paint;
+        context.lineWidth = selectionStroke;
+        context.stroke();
+      } else {
+        context.fillStyle = paint;
+        context.fill();
+      }
+    }
+    context.globalAlpha = 1;
   }
 
   function addDot(path: Path2D, x: number, y: number, radius: number) {
@@ -247,6 +430,7 @@
     const context = layer.getContext('2d');
     if (!context) return;
 
+    setGridTransform(context);
     const paths = [new Path2D(), new Path2D()];
     const knownRadius = dotRadius * dotScale(Infinity, false);
     const unknownRadius = dotRadius * dotScale(Infinity, true);
@@ -256,14 +440,13 @@
       const unknown = date > today;
       const x = ((day % columns) + 0.5) * cell;
       const y = (Math.floor(day / columns) + 0.5) * cell;
-      addDot(
-        paths[Number(unknown)],
-        x,
-        y,
-        unknown ? unknownRadius : knownRadius
-      );
+      const radius =
+        dotRadius *
+        dayBaseScale([{ snapshot: habitSnapshot, weight: 1 }], date);
+      const habits = habitSnapshot.days.get(date);
+      if (habits) drawHabitDot(context, habits, x, y, radius);
+      else addDot(paths[Number(unknown)], x, y, radius);
     }
-    setGridTransform(context);
     drawDots(context, paths);
     return layer;
   }
@@ -291,7 +474,7 @@
 
     const days = new Set(offsets.keys());
     if (start && end) addNearbyDays(days, start, end, repulsionReachPx);
-    if (pointer) addNearbyDays(days, pointer, pointer, unknownReach);
+    if (pointer) addNearbyDays(days, pointer, pointer, repulsionReachPx);
     releasedDrag = undefined;
 
     const pressIndex = press?.index;
@@ -361,13 +544,21 @@
       return offset;
     }
 
-    function scaleForDay(day: number, x: number, y: number, unknown: boolean) {
+    function scaleForDay(
+      day: number,
+      x: number,
+      y: number,
+      unknown: boolean,
+      date: number,
+      snapshots: WeightedSnapshot[]
+    ) {
       const distance = pointer
         ? Math.hypot(x - pointer.x, y - pointer.y)
         : Infinity;
-      return (
-        dotScale(distance, unknown) * (day === pressIndex ? pressedScale : 1)
-      );
+      const baseScale = dayBaseScale(snapshots, date);
+      const proximity =
+        dotScale(distance, unknown) - dotScale(Infinity, unknown);
+      return (baseScale + proximity) * (day === pressIndex ? pressedScale : 1);
     }
 
     function drawLabels(labels: HTMLDivElement, isRow: boolean) {
@@ -398,17 +589,22 @@
 
     const context = surface.getContext('2d');
     if (!context || !restingDots) return;
+    const snapshots = snapshotWeights(time);
+    const filtering = snapshots.length > 1;
+    if (filtering) moving = true;
+    else filterTransition = undefined;
     context.resetTransform();
     context.clearRect(0, 0, bitmapWidth, bitmapHeight);
-    context.drawImage(restingDots, 0, 0);
+    if (!filtering) context.drawImage(restingDots, 0, 0);
     setGridTransform(context);
 
+    if (filtering) for (let day = 0; day < units; day++) days.add(day);
     if (pressIndex !== undefined) days.add(pressIndex);
     const erased = new Path2D();
     const paths = [new Path2D(), new Path2D()];
+    const habitDots: { date: number; x: number; y: number; radius: number }[] =
+      [];
     const radius = dotRadius;
-    const knownScale = dotScale(Infinity, false);
-    const unknownScale = dotScale(Infinity, true);
     for (const day of days) {
       if (day >= units) continue;
       const date = dateAt(day);
@@ -419,11 +615,26 @@
       const centerX = x + (offset?.x ?? 0);
       const centerY = y + (offset?.y ?? 0);
       const unknown = date > today;
-      const scale = scaleForDay(day, centerX, centerY, unknown);
-      if (!offset && scale === (unknown ? unknownScale : knownScale)) continue;
+      const scale = scaleForDay(
+        day,
+        centerX,
+        centerY,
+        unknown,
+        date,
+        snapshots
+      );
+      if (!filtering && !offset && scale === dayBaseScale(snapshots, date))
+        continue;
 
-      erased.rect(x - cell / 2, y - cell / 2, cell, cell);
-      addDot(paths[Number(unknown)], centerX, centerY, radius * scale);
+      if (!filtering) erased.rect(x - cell / 2, y - cell / 2, cell, cell);
+      if (snapshots.some(({ snapshot }) => snapshot.days.has(date)))
+        habitDots.push({
+          date,
+          x: centerX,
+          y: centerY,
+          radius: radius * scale
+        });
+      else addDot(paths[Number(unknown)], centerX, centerY, radius * scale);
     }
 
     context.globalCompositeOperation = 'destination-out';
@@ -431,6 +642,8 @@
     context.fill(erased);
     context.globalCompositeOperation = 'source-over';
     drawDots(context, paths);
+    for (const dot of habitDots)
+      paintDay(context, snapshots, dot.date, dot.x, dot.y, dot.radius);
 
     if (selectedDay !== undefined && selectedDate !== undefined) {
       const offset = offsets.get(selectedDay);
@@ -438,18 +651,23 @@
       const centerY =
         (Math.floor(selectedDay / columns) + 0.5) * cell + (offset?.y ?? 0);
       const unknown = selectedDate > today;
-      const scale = scaleForDay(selectedDay, centerX, centerY, unknown);
-      context.beginPath();
-      context.arc(
+      const scale = scaleForDay(
+        selectedDay,
         centerX,
         centerY,
-        radius * scale + selectionGap + selectionLineWidth / 2,
-        0,
-        Math.PI * 2
+        unknown,
+        selectedDate,
+        snapshots
       );
-      context.strokeStyle = unknown ? palette.unknown : palette.ink;
-      context.lineWidth = selectionLineWidth;
-      context.stroke();
+      paintDay(
+        context,
+        snapshots,
+        selectedDate,
+        centerX,
+        centerY,
+        radius * scale,
+        true
+      );
     }
 
     if (moving) requestDraw();
@@ -512,10 +730,10 @@
 
   function isNearMap(position: { x: number; y: number }) {
     return (
-      position.x >= -unknownReach &&
-      position.x <= mapWidth + unknownReach &&
-      position.y >= -unknownReach &&
-      position.y <= height + unknownReach
+      position.x >= -repulsionReachPx &&
+      position.x <= mapWidth + repulsionReachPx &&
+      position.y >= -repulsionReachPx &&
+      position.y <= height + repulsionReachPx
     );
   }
 
@@ -528,9 +746,33 @@
       if (row >= 0 && row < rows && x >= -labelSize && x < 0)
         return units + columns + row;
     }
-    if (column < 0 || column >= columns || row < 0 || row >= rows) return;
-    const day = row * columns + column;
-    if (day < units && dateAt(day) !== undefined) return day;
+    const inGrid = column >= 0 && column < columns && row >= 0 && row < rows;
+    const day = inGrid ? row * columns + column : undefined;
+    if (view === 'life') {
+      if (day !== undefined && day < units) return day;
+      return;
+    }
+    if (x < 0 || x >= mapWidth || y < 0 || y >= height) return;
+
+    const candidates = Array.from({ length: units }, (_, index) => index);
+    const time = performance.now();
+    const snapshots = snapshotWeights(time);
+    let closest: number | undefined;
+    let closestDistance = Infinity;
+    for (const index of candidates) {
+      const date = dateAt(index);
+      if (date === undefined) continue;
+      const offset = offsets.get(index);
+      const centerX = ((index % columns) + 0.5) * cell + (offset?.x ?? 0);
+      const centerY =
+        (Math.floor(index / columns) + 0.5) * cell + (offset?.y ?? 0);
+      const distance = Math.hypot(x - centerX, y - centerY);
+      if (distance < closestDistance) {
+        closest = index;
+        closestDistance = distance;
+      }
+    }
+    return closest;
   }
 
   function pressScaleAt(time: number) {
@@ -600,14 +842,16 @@
 
   function startPress(event: PointerEvent) {
     if (gesture || !event.isPrimary || event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : undefined;
+    if (target?.closest('.habit-name')) return;
     const position = point(event);
     if (!position) return;
-    const inSurface =
-      event.target instanceof Element && event.target.closest('.map-surface');
+    const inSurface = target?.closest('.map-surface');
     if (
       !inSurface &&
       event.pointerType === 'touch' &&
-      !(event.target instanceof Element && event.target.closest('.year-grid'))
+      !target?.closest('.year-grid') &&
+      !(view === 'year' && selectedDay !== undefined)
     )
       return;
     const index = inSurface ? hitTest(position) : undefined;
@@ -639,13 +883,16 @@
     if (
       event.type === 'pointerup' &&
       !gesture.dragging &&
-      gesture.index !== undefined &&
-      gesture.index < units &&
       position &&
       Math.hypot(position.x - gesture.start.x, position.y - gesture.start.y) <
         dragThreshold
     ) {
-      selectedDay = gesture.index;
+      const day =
+        gesture.index !== undefined && gesture.index < units
+          ? gesture.index
+          : undefined;
+      if (view === 'year') selectedDay = day === selectedDay ? undefined : day;
+      else if (day !== undefined) selectedDay = day;
     }
     if (
       event.type === 'pointerup' &&
@@ -673,6 +920,8 @@
 
 <svelte:window
   bind:devicePixelRatio={pixelRatio}
+  bind:innerWidth={windowWidth}
+  bind:innerHeight={windowHeight}
   onpointerdown={startPress}
   onpointermove={trackGlobalPointer}
   onpointerup={endPress}
@@ -688,8 +937,16 @@
     class:year-view={view === 'year'}
     class:year-landscape={yearLandscape}
   >
-    <div class="timeline-layout">
-      <div class="year-heading">
+    <div
+      class="timeline-layout"
+      bind:clientWidth={layoutWidth}
+      bind:clientHeight={layoutHeight}
+      style:--year-map-width={yearMapWidth + 'px'}
+      style:--year-heading-top={yearHeadingTop + 'px'}
+      style:--year-heading-height={Math.max(0, gridHeight - yearHeadingTop) +
+        'px'}
+    >
+      <div class="year-heading" bind:clientWidth={headingWidth}>
         <div class="heading-line">
           <div class="heading-copy">
             <h1 class="page-title">{viewTitle}</h1>
@@ -707,24 +964,43 @@
             </p>
           </div>
           {#if selectedDay !== undefined && selectedDate !== undefined}
-            <p class="page-subtitle selected-date">
-              {view === 'life' ? `Week ${selectedDay + 1} · ` : ''}{formatDate(
-                selectedDate,
-                {
+            <div class="selected-date">
+              <p class="page-subtitle">
+                {view === 'life'
+                  ? `Week ${selectedDay + 1} · `
+                  : ''}{formatDate(selectedDate, {
                   day: 'numeric',
-                  month: 'short',
+                  month: view === 'year' ? 'long' : 'short',
                   year: view === 'life' ? 'numeric' : undefined
-                }
-              )}
-            </p>
+                })}
+              </p>
+            </div>
+          {/if}
+          {#if view === 'year' && orderedHabits.length}
+            <ul class="habit-filters" aria-label="Habits shown on the calendar">
+              {#each orderedHabits as habit (habit.id)}
+                <li>
+                  <button
+                    type="button"
+                    class="habit-name"
+                    aria-pressed={!hiddenHabits.has(habit.id)}
+                    style:--habit-color={habitColors[habit.color]}
+                    onclick={() => toggleHabit(habit.id)}
+                  >
+                    <span class="habit-dot" aria-hidden="true"></span>
+                    <span>{habit.name}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
           {/if}
         </div>
       </div>
       <div class="year-map">
         <div
           class="year-grid"
-          bind:clientWidth={gridWidth}
-          bind:clientHeight={gridHeight}
+          bind:clientWidth={lifeGridWidth}
+          bind:clientHeight={lifeGridHeight}
         >
           <div
             class="map-surface"
@@ -744,7 +1020,7 @@
                   {/each}
                 {:else}
                   {#each { length: daysInGrid } as _, index (index)}
-                    <span>{String(index + 1).padStart(2, '0')}</span>
+                    <span>{index + 1}</span>
                   {/each}
                 {/if}
               {/snippet}
@@ -810,12 +1086,33 @@
     width: 100%;
     min-width: 0;
   }
+  .year-view .timeline-layout {
+    display: flex;
+    justify-content: center;
+    gap: 0;
+  }
+  .year-view .year-heading {
+    flex: 0 0 clamp(7rem, 24vw, 14rem);
+    align-self: flex-start;
+    max-height: var(--year-heading-height);
+    margin-top: var(--year-heading-top);
+    overflow: auto;
+    padding: 0 0.125rem 0.125rem;
+  }
+  .year-view .heading-line {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
   .year-map {
     display: grid;
     min-width: 0;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+  }
+  .year-view .year-map {
+    order: -1;
+    flex: 0 1 var(--year-map-width);
   }
   .heading-line {
     display: flex;
@@ -851,6 +1148,52 @@
     padding-top: 0.125rem;
     text-align: right;
   }
+  .year-view .selected-date {
+    width: 100%;
+    margin-inline-start: 0;
+    text-align: left;
+  }
+  .habit-filters {
+    display: flex;
+    flex-direction: column;
+  }
+  .habit-name {
+    display: inline-flex;
+    min-height: 1.5rem;
+    align-items: center;
+    gap: 0.625rem;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+    text-align: left;
+    transition: color var(--motion-feedback);
+  }
+  .habit-name[aria-pressed='true']:hover,
+  .habit-name[aria-pressed='true']:focus-visible {
+    color: var(--habit-color);
+  }
+  .habit-name span:last-child {
+    transition:
+      transform var(--motion-feedback),
+      color var(--motion-feedback);
+  }
+  .habit-name:hover span:last-child,
+  .habit-name:focus-visible span:last-child {
+    transform: translateX(0.25rem);
+  }
+  .habit-name[aria-pressed='false'] {
+    color: var(--muted);
+  }
+  .habit-dot {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--habit-color);
+    transition: background-color var(--motion-feedback);
+  }
+  .habit-name[aria-pressed='false'] .habit-dot {
+    background-color: var(--muted);
+  }
   .year-grid {
     position: relative;
     display: grid;
@@ -868,8 +1211,8 @@
   .year-view .map-surface {
     position: absolute;
     top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    right: 0;
+    transform: translateY(-50%);
   }
   .column-labels,
   .row-labels {

@@ -2,7 +2,8 @@
   import LogOut from '@lucide/svelte/icons/log-out';
   import Moon from '@lucide/svelte/icons/moon';
   import Sun from '@lucide/svelte/icons/sun';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { afterNavigate, beforeNavigate } from '$app/navigation';
   import type { User } from 'firebase/auth';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -34,6 +35,52 @@
   const onCalendar = $derived(page.route.id === '/calendar');
   const onLife = $derived(page.route.id === '/life');
   const onTimeline = $derived(onCalendar || onLife);
+
+  const scrollPositions = new Map<string, { top: number; left: number }>();
+  let openHabitId = $state<string | null>(null);
+  const onHome = $derived(
+    !onTimeline && (page.route.id === '/' || page.route.id === '/habits')
+  );
+  const homeHref = $derived(
+    onTimeline &&
+      openHabitId &&
+      habits.some((habit) => habit.id === openHabitId)
+      ? resolve('/habits') + '/?' + new URLSearchParams({ id: openHabitId })
+      : resolve('/')
+  );
+
+  function homeKey(route: string | null | undefined, url: URL | undefined) {
+    if (route === '/') return '';
+    if (route === '/habits') return url?.searchParams.get('id') ?? undefined;
+  }
+
+  beforeNavigate(({ from }) => {
+    const key = homeKey(from?.route.id, from?.url);
+    if (key === undefined) return;
+    openHabitId = key || null;
+    scrollPositions.set(key, {
+      top: window.scrollY,
+      left:
+        document.querySelector<HTMLElement>('main [data-history-scroll]')
+          ?.scrollLeft ?? 0
+    });
+  });
+
+  afterNavigate(async ({ to, type }) => {
+    const key = homeKey(to?.route.id, to?.url);
+    if (key === undefined) return;
+    openHabitId = key || null;
+    const position = scrollPositions.get(key);
+    if (!position || type === 'popstate') return;
+    await tick();
+    requestAnimationFrame(() => {
+      if (
+        homeKey(page.route.id, page.url) === key &&
+        scrollPositions.get(key) === position
+      )
+        window.scrollTo({ top: position.top, behavior: 'instant' });
+    });
+  });
 
   onMount(() => {
     today = dayKey(new Date());
@@ -70,6 +117,8 @@
           unsubscribeAuth = firebase.onAuthStateChanged(
             firebase.auth,
             (user) => {
+              scrollPositions.clear();
+              openHabitId = null;
               habits = [];
               habitTitle = 'Habits';
               error = '';
@@ -224,6 +273,7 @@
     get title() {
       return habitTitle;
     },
+    historyScroll: (habitId = '') => scrollPositions.get(habitId)?.left ?? 0,
     changeHabit,
     renameHabitTitle
   });
@@ -324,10 +374,10 @@
   >
     <a
       class="inline-flex h-14 flex-1 items-center justify-center px-3 text-sm hover:text-ink"
-      class:text-ink={page.route.id === '/'}
-      class:text-muted={page.route.id !== '/'}
-      href={resolve('/')}
-      aria-current={page.route.id === '/' ? 'page' : undefined}
+      class:text-ink={onHome}
+      class:text-muted={!onHome}
+      href={homeHref}
+      aria-current={onHome ? 'page' : undefined}
     >
       <span>Home</span>
     </a>

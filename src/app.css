@@ -1,15 +1,9 @@
 @import 'tailwindcss';
 
-@property --ripple-white {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
-@property --press-scale {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 1;
+@property --goal-progress {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
 }
 
 @font-face {
@@ -42,6 +36,8 @@
 }
 
 :root {
+  --motion-feedback: 150ms ease;
+  --motion-settle: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: dark;
   --page-gutter: clamp(0.5rem, 5vw, 5.25rem);
   --page-block-gutter: clamp(1rem, 3vw, 2rem);
@@ -120,11 +116,11 @@ button:disabled {
 }
 .icon-button {
   @apply inline-grid size-10 shrink-0 place-items-center text-muted;
-  transition: color 150ms ease;
+  transition: color var(--motion-feedback);
 }
 .text-button {
   @apply inline-flex min-h-10 items-center justify-center rounded-md px-3 text-sm text-ink;
-  transition: color 150ms ease;
+  transition: color var(--motion-feedback);
 }
 .primary-button {
   @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-ink px-4 text-sm font-bold text-page;
@@ -178,7 +174,7 @@ button:disabled {
   transition: transform 180ms ease-out;
 }
 .tracker table {
-  border-collapse: collapse;
+  border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
   width: calc(var(--habit-width) + var(--history-days) * var(--day-width));
@@ -204,9 +200,23 @@ col.history-after {
 }
 .habit-column {
   @apply sticky left-0 z-1 bg-page text-left;
+  z-index: 2;
+  isolation: isolate;
+  background-color: var(--page);
+  background-clip: padding-box;
   width: var(--habit-width);
   min-width: var(--habit-width);
   max-width: var(--habit-width);
+}
+.habit-column::after {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: -5px;
+  z-index: 1;
+  width: 5px;
+  background: var(--page);
+  content: '';
+  pointer-events: none;
 }
 .day-column {
   width: var(--day-width);
@@ -216,6 +226,7 @@ col.history-after {
 }
 thead .habit-column {
   @apply text-xs text-muted;
+  z-index: 3;
 }
 .day-column {
   color: var(--muted);
@@ -242,7 +253,7 @@ thead .habit-column {
   height: 2rem;
   opacity: 0;
   transition:
-    color 150ms ease,
+    color var(--motion-feedback),
     opacity 150ms ease;
 }
 .title-heading:hover .title-edit-button,
@@ -260,58 +271,6 @@ thead .habit-column {
 }
 .title-input:focus {
   border-color: var(--ink);
-}
-.today {
-  color: var(--ink);
-}
-.record-button {
-  @apply grid w-full place-items-center p-0;
-  height: var(--day-width);
-}
-.record-button:focus-visible {
-  outline-offset: -3px;
-}
-.record-square {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-}
-.record-square::after {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: white;
-  content: '';
-  opacity: var(--ripple-white, 0);
-  pointer-events: none;
-}
-.record-button.unknown .record-square {
-  background: var(--unknown);
-  transform: scale(
-    calc(
-      var(--record-effect-scale, var(--record-default-scale, 0.1)) *
-        var(--press-scale, 1)
-    )
-  );
-}
-.record-button:not(.unknown) .record-square {
-  transform: scale(
-    calc(
-      var(--record-effect-scale, var(--record-default-scale, 0.5)) *
-        var(--press-scale, 1)
-    )
-  );
-}
-.record-button.done .record-square {
-  background: var(--done);
-}
-.record-button.missed .record-square {
-  background: var(--missed);
-}
-.record-button.skipped .record-square {
-  background: var(--skipped);
 }
 .empty-state {
   @apply grid min-h-52 place-content-center justify-items-center px-4 text-center text-sm text-muted;
@@ -350,7 +309,7 @@ dialog::backdrop {
   border-radius: 0;
   background: transparent;
   color: var(--ink);
-  transition: border-color 150ms ease;
+  transition: border-color var(--motion-feedback);
 }
 .control:focus {
   border-color: var(--ink);
@@ -365,7 +324,7 @@ select.control option {
 }
 .menu-option {
   @apply flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm;
-  transition: color 150ms ease;
+  transition: color var(--motion-feedback);
 }
 .menu-option:hover,
 .menu-option[aria-pressed='true'] {
@@ -381,5 +340,12 @@ select.control option {
 @media (max-width: 39.99rem) {
   .tracker {
     --habit-width: 9rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-feedback: 0s linear;
+    --motion-settle: 0s linear;
   }
 }
