@@ -30,6 +30,7 @@ fn main() {
             "google_sign_in_configured",
             "export_journal",
             "open_about",
+            "show_main_window",
         ]),
     ))
     .expect("Could not build Tauri app");

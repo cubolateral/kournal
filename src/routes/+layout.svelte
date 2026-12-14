@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isTauri } from '@tauri-apps/api/core';
+  import { invoke, isTauri } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import type { User } from 'firebase/auth';
@@ -26,6 +26,8 @@
     type HabitChange
   } from '$lib/habits/model';
 
+  type LoadStatus = 'loading' | 'ready' | 'failed';
+
   let { children } = $props();
 
   const visualMode = import.meta.env.DEV && import.meta.env.MODE === 'ui';
@@ -37,8 +39,17 @@
   let now = $state<Date>();
   let device = $state(deviceDefaults);
   let journalPreferences = $state(journalDefaults);
-  let loadingPreferences = $state(false);
   let systemLanguage = $state<'pt-BR' | 'en'>('en');
+  let windowRequested = false;
+  let loadingSession = $state(!visualMode);
+  let habitsStatus = $state<LoadStatus>('ready');
+  let preferencesStatus = $state<LoadStatus>('ready');
+  let googleConfigured = $state(false);
+  let authPending = $state(false);
+  let error = $state('');
+  let openHabitId = $state<string | null>(null);
+  const scrollPositions = new Map<string, { top: number; left: number }>();
+
   const locale = $derived(
     device.language === 'system' ? systemLanguage : device.language
   );
@@ -52,8 +63,31 @@
   const today = $derived(
     now ? journalDay(now, journalPreferences.startOfDay) : ''
   );
+  const mounted = $derived(now !== undefined);
+
+  const showNavigation = $derived(visualMode || Boolean(account));
+  const onCalendar = $derived(page.route.id === '/calendar');
+  const onSettings = $derived(page.route.id === '/settings');
+  const onLife = $derived(page.route.id === '/life');
+  const onTimeline = $derived(onCalendar || onLife);
+  const onHome = $derived(
+    !onTimeline && (page.route.id === '/' || page.route.id === '/habits')
+  );
+  const homeHref = $derived(
+    !onHome && openHabitId && habits.some((habit) => habit.id === openHabitId)
+      ? resolve('/habits') + '/?' + new URLSearchParams({ id: openHabitId })
+      : resolve('/')
+  );
+  const startupReady = $derived(
+    mounted &&
+      !loadingSession &&
+      habitsStatus !== 'loading' &&
+      preferencesStatus !== 'loading'
+  );
 
   $effect(() => {
+    if (!mounted) return;
+
     const root = document.documentElement;
 
     root.lang = locale;
@@ -66,30 +100,64 @@
     root.dataset.motion = reducedMotion ? 'reduce' : 'full';
   });
 
+  $effect(() => {
+    if (!desktop || !startupReady || windowRequested) return;
+
+    let active = true;
+    let frame = 0;
+    let timer = 0;
+
+    function showWindow() {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      windowRequested = true;
+
+      const body = document.body;
+      const wasHidden = document.hidden;
+
+      if (wasHidden) body.style.visibility = 'hidden';
+
+      void invoke('show_main_window', {
+        light: document.documentElement.dataset.theme === 'light'
+      })
+        .catch(console.error)
+        .finally(() => {
+          if (!wasHidden) return;
+
+          // The compositor can resize the viewport when the window is mapped.
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() =>
+                body.style.removeProperty('visibility')
+              );
+            });
+          });
+        });
+    }
+
+    void Promise.allSettled([
+      document.fonts.load('400 1em Hack'),
+      document.fonts.load('700 1em Hack')
+    ]).then(() => {
+      if (!active) return;
+
+      // Give the canvas time to paint, even if the hidden WebView defers frames.
+      timer = window.setTimeout(showWindow, 150);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(showWindow);
+      });
+    });
+
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  });
+
   function t(message: string, values?: Record<string, string | number>) {
     return translate(locale, message, values);
   }
-  let loading = $state(!visualMode);
-  let loadingHabits = $state(false);
-  let googleConfigured = $state(false);
-  let authPending = $state(false);
-  let error = $state('');
-  const showNavigation = $derived(visualMode || Boolean(account));
-  const onCalendar = $derived(page.route.id === '/calendar');
-  const onSettings = $derived(page.route.id === '/settings');
-  const onLife = $derived(page.route.id === '/life');
-  const onTimeline = $derived(onCalendar || onLife);
-
-  const scrollPositions = new Map<string, { top: number; left: number }>();
-  let openHabitId = $state<string | null>(null);
-  const onHome = $derived(
-    !onTimeline && (page.route.id === '/' || page.route.id === '/habits')
-  );
-  const homeHref = $derived(
-    !onHome && openHabitId && habits.some((habit) => habit.id === openHabitId)
-      ? resolve('/habits') + '/?' + new URLSearchParams({ id: openHabitId })
-      : resolve('/')
-  );
 
   function homeKey(route: string | null | undefined, url: URL | undefined) {
     if (route === '/') return '';
@@ -143,9 +211,18 @@
       'kournal-device',
       {}
     );
-    const legacyAppearance = localStorageTheme();
+    const appearance = saved.appearance;
 
-    device = { ...deviceDefaults, appearance: legacyAppearance, ...saved };
+    device = {
+      ...deviceDefaults,
+      ...saved,
+      appearance:
+        appearance === 'system' ||
+        appearance === 'dark' ||
+        appearance === 'light'
+          ? appearance
+          : localStorageTheme()
+    };
     if (visualMode)
       habits = sampleHabits(journalDay(now, journalDefaults.startOfDay));
 
@@ -161,7 +238,7 @@
 
           client = firebase;
           if (!firebase.auth) {
-            loading = false;
+            loadingSession = false;
 
             return;
           }
@@ -177,11 +254,11 @@
               habits = [];
               habitTitle = '';
               journalPreferences = journalDefaults;
-              loadingPreferences = Boolean(user);
+              preferencesStatus = user ? 'loading' : 'ready';
+              habitsStatus = user ? 'loading' : 'ready';
               error = '';
               account = user;
-              loading = false;
-              loadingHabits = Boolean(user);
+              loadingSession = false;
             }
           );
         })
@@ -189,7 +266,7 @@
           if (!active) return;
 
           error = 'Could not start Google sign-in.';
-          loading = false;
+          loadingSession = false;
         });
     }
 
@@ -210,12 +287,20 @@
     let active = true;
     let unsubscribeHabits: (() => void) | undefined;
     let unsubscribePreferences: (() => void) | undefined;
-    const fail = () => {
+
+    function failHabits() {
       if (!active || account?.uid !== uid) return;
 
-      loadingHabits = true;
+      habitsStatus = 'failed';
       error = 'Could not load your habits. Reopen Kournal to try again.';
-    };
+    }
+
+    function failPreferences() {
+      if (!active || account?.uid !== uid) return;
+
+      preferencesStatus = 'failed';
+      error = 'Could not load your settings. Reopen Kournal to try again.';
+    }
 
     import('$lib/habits/firestore')
       .then(({ watchHabits, watchPreferences }) => {
@@ -227,9 +312,9 @@
             if (!active || account?.uid !== uid) return;
 
             habits = entries;
-            loadingHabits = false;
+            habitsStatus = 'ready';
           },
-          fail
+          failHabits
         );
         unsubscribePreferences = watchPreferences(
           uid,
@@ -238,17 +323,17 @@
 
             habitTitle = title;
             journalPreferences = preferences;
-            loadingPreferences = false;
+            preferencesStatus = 'ready';
           },
-          () => {
-            if (!active || account?.uid !== uid) return;
-
-            error =
-              'Could not load your settings. Reopen Kournal to try again.';
-          }
+          failPreferences
         );
       })
-      .catch(fail);
+      .catch(() => {
+        if (!active || account?.uid !== uid) return;
+
+        preferencesStatus = 'failed';
+        failHabits();
+      });
 
     return () => {
       active = false;
@@ -282,7 +367,7 @@
 
     const uid = account?.uid;
 
-    if (!uid || loadingPreferences) return;
+    if (!uid || preferencesStatus !== 'ready') return;
 
     error = '';
     try {
@@ -319,11 +404,14 @@
       return authPending;
     },
     get canEditJournal() {
-      return visualMode || Boolean(account && !loadingPreferences);
+      return visualMode || Boolean(account && preferencesStatus === 'ready');
     },
     get canExport() {
       return (
-        visualMode || Boolean(account && !loadingHabits && !loadingPreferences)
+        visualMode ||
+        Boolean(
+          account && habitsStatus === 'ready' && preferencesStatus === 'ready'
+        )
       );
     },
     get filterStorageKey() {
@@ -499,7 +587,7 @@
     </p>
   {/if}
 
-  {#if loading || (!onSettings && (loadingHabits || (loadingPreferences && !error)))}
+  {#if loadingSession || (!onSettings && (habitsStatus !== 'ready' || (preferencesStatus === 'loading' && !error)))}
     {#if !error}
       <p class="text-sm text-muted" role="status">{t('Loading habits…')}</p>
     {/if}

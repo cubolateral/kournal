@@ -6,6 +6,7 @@
     "allow-google-sign-in",
     "allow-google-sign-in-configured",
     "allow-export-journal",
-    "allow-open-about"
+    "allow-open-about",
+    "allow-show-main-window"
   ]
 }

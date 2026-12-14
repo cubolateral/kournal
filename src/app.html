@@ -3,6 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      const root = document.documentElement;
+      let appearance = 'dark';
+
+      try {
+        if (localStorage.getItem('kournal-theme') === 'light')
+          appearance = 'light';
+
+        const saved = JSON.parse(
+          localStorage.getItem('kournal-device')
+        )?.appearance;
+
+        if (saved === 'light' || saved === 'dark' || saved === 'system')
+          appearance = saved;
+      } catch {
+        // Use the available theme when storage is invalid or blocked.
+      }
+
+      root.dataset.theme =
+        appearance === 'system'
+          ? matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light'
+          : appearance;
+    </script>
+    <style>
+      :root {
+        --page: #000;
+        background: var(--page);
+        color-scheme: dark;
+      }
+
+      :root[data-theme='light'] {
+        --page: #fff;
+        color-scheme: light;
+      }
+    </style>
     %sveltekit.head%
   </head>
 
