@@ -1,6 +1,14 @@
-# Kournal
+<p align="center">
+  <img src="static/icon.png" alt="Kournal logo" width="128" />
+</p>
 
-My own bullet journal for tracking habits and tasks, made because none of the apps i used were quite what i wanted.
+<h1 align="center">Kournal</h1>
+
+<p align="center">
+  My own bullet journal for tracking habits and tasks, made because none of the apps i used were quite what i wanted.
+</p>
+
+<br />
 
 ## Run it
 

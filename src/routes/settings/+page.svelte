@@ -2,6 +2,8 @@
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import Download from '@lucide/svelte/icons/download';
   import { invoke, isTauri } from '@tauri-apps/api/core';
+  import { asset } from '$app/paths';
+  import { MediaQuery } from 'svelte/reactivity';
   import { version } from '../../../package.json';
   import DotCheckbox from '$lib/controls/DotCheckbox.svelte';
   import LineInput from '$lib/controls/LineInput.svelte';
@@ -12,10 +14,18 @@
   const settings = getSettings();
   const journal = getJournal();
   const { t } = settings;
+  const systemDark = new MediaQuery('prefers-color-scheme: dark');
+  const logo = $derived(
+    settings.device.appearance === 'system'
+      ? systemDark.current
+        ? asset('/dark-icon.svg')
+        : asset('/light-icon.svg')
+      : asset('/' + settings.device.appearance + '-icon.svg')
+  );
   const repository = 'https://github.com/cubolateral/kournal';
   const about = [
-    { path: '/issues/new', label: 'Report an issue' },
-    { path: '', label: 'Source code' }
+    { path: '', label: 'Source code' },
+    { path: '/issues/new', label: 'Report an issue' }
   ];
   let feedback = $state('');
   let exportMessage = $state('');
@@ -310,9 +320,19 @@
 
       <section aria-labelledby="about">
         <h2 id="about">{t('About')}</h2>
-        <p class="row">
-          {t('Version')} <span class="text-muted">{version}</span>
-        </p>
+        <div class="flex items-center gap-2">
+          <img
+            class="-ml-2 shrink-0"
+            src={logo}
+            alt=""
+            width="56"
+            height="56"
+          />
+          <div>
+            <p class="font-bold">Kournal</p>
+            <p class="mt-1 text-xs text-muted">{t('Version')} {version}</p>
+          </div>
+        </div>
         {#each about as { path, label } (path)}
           <a
             class="row"

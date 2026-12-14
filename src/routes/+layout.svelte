@@ -3,7 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import type { User } from 'firebase/auth';
-  import { resolve } from '$app/paths';
+  import { asset, resolve } from '$app/paths';
   import { page } from '$app/state';
   import { setJournal } from '$lib/habits/journal';
   import { MediaQuery } from 'svelte/reactivity';
@@ -466,6 +466,7 @@
 
 <svelte:head>
   <title>Kournal</title>
+  <link rel="icon" type="image/png" href={asset('/icon.png')} />
   <meta
     name="description"
     content="A personal bullet journal and habit tracker."
@@ -483,18 +484,6 @@
   onclick={preventDesktopLinkAction}
   onkeydown={preventDesktopHistoryKey}
 />
-
-<header class="bg-page">
-  <div class="shell flex min-h-16 items-center justify-between gap-3">
-    <span class="text-base font-bold tracking-tight">Kournal</span>
-
-    <div class="flex items-center gap-2">
-      {#if visualMode}
-        <span class="mr-1 text-xs text-muted">{t('Offline preview')}</span>
-      {/if}
-    </div>
-  </div>
-</header>
 
 <main
   class="shell page-frame"
