@@ -10,6 +10,41 @@
 
 <br />
 
+## Screenshots
+
+[Desktop](#desktop) · [Mobile](#mobile)
+
+### Desktop
+
+#### Dark
+
+![Habit tracker on desktop in dark mode](docs/screenshots/desktop-habits-dark.png)
+
+![Habit calendar and score on desktop in dark mode](docs/screenshots/desktop-habit-detail-dark.png)
+
+![Completions by weekday and best streaks on desktop in dark mode](docs/screenshots/desktop-habit-completions-dark.png)
+
+![Year overview on desktop in dark mode](docs/screenshots/desktop-year-dark.png)
+
+#### Light
+
+![Habit tracker on desktop in light mode](docs/screenshots/desktop-habits-light.png)
+
+![Habit calendar and score on desktop in light mode](docs/screenshots/desktop-habit-detail-light.png)
+
+![Completions by weekday and best streaks on desktop in light mode](docs/screenshots/desktop-habit-completions-light.png)
+
+![Year overview on desktop in light mode](docs/screenshots/desktop-year-light.png)
+
+### Mobile
+
+| Dark                                                                                                                                              | Light                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="docs/screenshots/mobile-habits-dark.png" alt="Habit tracker on mobile in dark mode" width="340" />                                      | <img src="docs/screenshots/mobile-habits-light.png" alt="Habit tracker on mobile in light mode" width="340" />                                      |
+| <img src="docs/screenshots/mobile-habit-detail-dark.png" alt="Habit detail on mobile in dark mode" width="340" />                                 | <img src="docs/screenshots/mobile-habit-detail-light.png" alt="Habit detail on mobile in light mode" width="340" />                                 |
+| <img src="docs/screenshots/mobile-habit-completions-dark.png" alt="Completions by weekday and best streaks on mobile in dark mode" width="340" /> | <img src="docs/screenshots/mobile-habit-completions-light.png" alt="Completions by weekday and best streaks on mobile in light mode" width="340" /> |
+| <img src="docs/screenshots/mobile-year-dark.png" alt="Year overview on mobile in dark mode" width="340" />                                        | <img src="docs/screenshots/mobile-year-light.png" alt="Year overview on mobile in light mode" width="340" />                                        |
+
 ## Run it
 
 You’ll need Node.js 22.12 or later.
