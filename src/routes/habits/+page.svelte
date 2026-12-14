@@ -17,7 +17,7 @@
 
 <div class="habit-detail">
   <header class="flex items-start justify-between gap-3">
-    <h1 class="page-title break-words">
+    <h1 class="page-title min-w-0 [overflow-wrap:anywhere]">
       {habit?.name ?? t('Habit unavailable')}
     </h1>
     <a

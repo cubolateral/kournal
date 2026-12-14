@@ -210,8 +210,10 @@
   }
 </script>
 
-<div class="mb-7 flex items-start justify-between sm:mb-9 sm:gap-3">
-  <div class="min-w-0 flex-1">
+<div
+  class="mb-7 grid grid-cols-[minmax(0,1fr)_auto] items-start sm:mb-9 sm:gap-x-3"
+>
+  <div class="min-w-0">
     <FieldFrame revealArrow>
       <form
         class="min-w-0 flex-1"
@@ -223,7 +225,7 @@
         <h1 class="sr-only">{title}</h1>
         <LineInput
           showArrow={false}
-          inputClass="h-10 py-0! text-3xl! leading-10! font-normal tracking-tight"
+          inputClass="h-10 py-0! [font-size:var(--page-title-size)]! leading-10! font-normal tracking-tight read-only:text-ellipsis"
           bind:element={titleInput}
           bind:value={
             () => (editingTitle ? titleDraft : title),
@@ -252,13 +254,6 @@
         />
       </form>
     </FieldFrame>
-    {#if dateHeading}
-      <p
-        class="page-subtitle mt-2 overflow-hidden whitespace-nowrap sm:whitespace-normal"
-      >
-        {dateHeading}
-      </p>
-    {/if}
   </div>
   <div
     class="journal-actions relative z-1 flex shrink-0 items-start self-stretch gap-1 bg-page"
@@ -293,6 +288,9 @@
       <Plus size={19} />
     </button>
   </div>
+  {#if dateHeading}
+    <p class="page-subtitle col-span-full mt-2">{dateHeading}</p>
+  {/if}
 </div>
 
 <section class="tracker" aria-label={t('Habit tracker')}>
@@ -395,7 +393,7 @@
   </div>
   {#if deleting}
     <div class="dialog-body">
-      <p class="text-sm">
+      <p class="text-sm [overflow-wrap:anywhere]">
         {t('Delete')} <strong>{deleting.name}</strong> and its daily records?
       </p>
       {#if deleteError}
@@ -403,7 +401,7 @@
           {t('Could not delete this habit. Try again.')}
         </p>
       {/if}
-      <div class="mt-5 flex justify-end gap-2">
+      <div class="mt-5 flex flex-wrap justify-end gap-2">
         <button
           type="button"
           class="text-button"

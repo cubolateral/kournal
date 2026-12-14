@@ -624,7 +624,7 @@
     aria-label={t('Main navigation')}
   >
     <a
-      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
+      class="nav-link hover:text-ink"
       class:text-ink={onHome}
       class:text-muted={!onHome}
       href={homeHref}
@@ -633,7 +633,7 @@
       <span>{t('Journal')}</span>
     </a>
     <a
-      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
+      class="nav-link hover:text-ink"
       class:text-ink={onCalendar}
       class:text-muted={!onCalendar}
       href={resolve('/calendar') + '/'}
@@ -642,7 +642,7 @@
       <span>{t('Year')}</span>
     </a>
     <a
-      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
+      class="nav-link hover:text-ink"
       class:text-ink={onLife}
       class:text-muted={!onLife}
       href={resolve('/life') + '/'}
@@ -651,7 +651,7 @@
       <span>{t('Life')}</span>
     </a>
     <a
-      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
+      class="nav-link hover:text-ink"
       class:text-ink={onSettings}
       class:text-muted={!onSettings}
       href={resolve('/settings') + '/'}
@@ -673,8 +673,24 @@
     pointer-events: none;
   }
 
-  .bottom-navigation a {
+  .nav-link {
+    display: inline-flex;
+    flex-grow: 1;
+    align-items: center;
+    justify-content: center;
+    block-size: 3.5rem;
+    min-inline-size: 0;
+    padding-inline: clamp(0.125rem, 1vw, 0.5rem);
+    font-size: 0.875rem;
+    text-align: center;
+    overflow-wrap: anywhere;
     transition: color var(--motion-feedback);
+  }
+
+  @media (min-width: 40rem) {
+    .nav-link {
+      flex: 1;
+    }
   }
 
   .with-navigation {

@@ -855,6 +855,7 @@
                 <a
                   class="habit-name flex min-h-8 items-center gap-3 py-1"
                   draggable={false}
+                  title={habit.name}
                   href={resolve('/habits') +
                     '/?' +
                     new URLSearchParams({ id: habit.id })}
@@ -892,7 +893,7 @@
                     style:--goal-progress={goal.scale * 100 + '%'}
                   ></span>
                   <span
-                    class="line-clamp-2 text-sm leading-tight font-normal break-words"
+                    class="line-clamp-2 min-w-0 text-sm leading-tight font-normal [overflow-wrap:anywhere]"
                   >
                     {habit.name}
                   </span>

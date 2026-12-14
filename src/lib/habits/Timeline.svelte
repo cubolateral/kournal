@@ -2,7 +2,6 @@
   import { getSettings } from '$lib/settings';
   import { resolve } from '$app/paths';
   import { onMount, untrack } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import { getJournal } from '$lib/habits/journal';
   import { habitColors, type Habit } from '$lib/habits/model';
   import { dayNumber, dateKey, monthStart } from '$lib/habits/stats/statistics';
@@ -40,6 +39,9 @@
   const monthsInYear = 12;
   const daysInGrid = 31;
   const labelSize = 24;
+  const lifeMinPitch = 5;
+  const yearCompactPitch = 17;
+  const yearWidePitch = 22;
   const yearMinHabitScale = 0.4;
   const yearMaxHabitScale = 0.75;
   const filterDuration = 240;
@@ -51,14 +53,8 @@
   let columnLabels = $state<HTMLDivElement>();
   let rowLabels = $state<HTMLDivElement>();
   let layoutWidth = $state(0);
-  let layoutHeight = $state(0);
-  let headingWidth = $state(0);
-  let lifeGridWidth = $state(0);
-  let lifeGridHeight = $state(0);
-  const gridWidth = $derived(
-    view === 'year' ? Math.max(0, layoutWidth - headingWidth) : lifeGridWidth
-  );
-  const gridHeight = $derived(view === 'year' ? layoutHeight : lifeGridHeight);
+  let gridWidth = $state(0);
+  let gridHeight = $state(0);
   let pixelRatio = $state(1);
   let windowWidth = $state(720);
   let windowHeight = $state(720);
@@ -90,8 +86,22 @@
   let previousFrame = 0;
   let previousYearLandscape = false;
 
-  const landscape = new MediaQuery('orientation: landscape');
-  const yearLandscape = $derived(view === 'year' && landscape.current);
+  const legendWidth = $derived(
+    Math.min(224, Math.max(116, windowWidth * 0.19))
+  );
+  const legendGap = $derived(Math.min(20, Math.max(10, windowWidth * 0.02)));
+  const sidebarBleed = $derived(Math.min(canvasBleedX, windowWidth * 0.045));
+  const stackedBleed = $derived(Math.min(canvasBleedX, windowWidth * 0.035));
+  const sidebarGridWidth = $derived(
+    layoutWidth - legendWidth - legendGap - labelSize - sidebarBleed * 2
+  );
+  // Keep enough room between two-digit labels before placing the legend beside 31 columns.
+  const yearLandscape = $derived(
+    view === 'year' && sidebarGridWidth >= daysInGrid * yearWidePitch
+  );
+  const yearSidebar = $derived(
+    view === 'year' && sidebarGridWidth >= monthsInYear * 16
+  );
   const today = $derived(dayNumber(journal.today));
   const year = $derived(Number(journal.today.slice(0, 4)));
   const yearStart = $derived(dayNumber(`${year}-01-01`));
@@ -138,14 +148,29 @@
     settings.reducedMotion ? 0 : unknownReach * effectScale
   );
   const repulsionForcePx = $derived(repulsionReachPx / 4);
-  const bleedX = $derived(Math.min(canvasBleedX, gridWidth * 0.12));
-  const bleedY = $derived(Math.min(canvasBleedY, gridHeight * 0.12));
+  const bleedX = $derived(
+    view === 'life'
+      ? Math.min(canvasBleedX, gridWidth * 0.12)
+      : yearSidebar
+        ? sidebarBleed
+        : stackedBleed
+  );
+  const bleedY = $derived(
+    view === 'year' ? bleedX : Math.min(canvasBleedY, gridHeight * 0.12)
+  );
   const labelSpace = $derived(view === 'year' ? labelSize : 0);
   const availableWidth = $derived(
     Math.max(0, gridWidth - bleedX * 2 - labelSpace)
   );
   const availableHeight = $derived(
     Math.max(0, gridHeight - bleedY * 2 - labelSpace)
+  );
+  const lifeGridMinHeight = $derived(
+    view === 'life' && availableWidth >= lifeMinPitch
+      ? Math.ceil(units / Math.floor(availableWidth / lifeMinPitch)) *
+          lifeMinPitch +
+          canvasBleedY * 2
+      : 0
   );
   const homeCellPitch = recordedCircleRadius * 2;
   const columns = $derived.by(() => {
@@ -170,8 +195,23 @@
     return fit(floor) >= fit(ceil) ? floor : ceil;
   });
   const rows = $derived(Math.ceil(units / columns));
+  // Year can scroll with the page. Keep a usable pitch on short screens instead
+  // of shrinking the dates to fit above the navigation and habit filters.
+  const yearPitch = $derived(
+    Math.min(
+      yearLandscape ? 30 : 24,
+      Math.max(
+        yearLandscape ? yearWidePitch : yearCompactPitch,
+        (windowHeight - (yearLandscape ? 152 : 180)) / rows
+      )
+    )
+  );
   const cell = $derived(
-    Math.min(homeCellPitch, availableWidth / columns, availableHeight / rows)
+    Math.min(
+      homeCellPitch,
+      availableWidth / columns,
+      view === 'year' ? yearPitch : availableHeight / rows
+    )
   );
   const mapWidth = $derived(columns * cell);
   const dotRadius = $derived(Math.min(recordedCircleRadius, cell / 2));
@@ -181,8 +221,6 @@
   const height = $derived(rows * cell);
   const canvasWidth = $derived(mapWidth + bleedX * 2);
   const canvasHeight = $derived(height + bleedY * 2);
-  const yearMapWidth = $derived(canvasWidth + labelSpace);
-  const yearHeadingTop = $derived((gridHeight - canvasHeight) / 2 + bleedY);
   const paddingX = $derived(Math.max(0, repulsionForcePx * 1.5 - bleedX));
   const paddingY = $derived(Math.max(0, repulsionForcePx * 1.5 - bleedY));
   const surfaceWidth = $derived(canvasWidth + paddingX * 2);
@@ -752,9 +790,22 @@
   $effect(() => {
     // Each orientation assigns different dates to the canvas slots.
     if (previousYearLandscape !== yearLandscape) {
+      const index = untrack(() => selectedDay);
+
+      if (index !== undefined) {
+        const month = previousYearLandscape
+          ? Math.floor(index / daysInGrid)
+          : index % monthsInYear;
+        const day = previousYearLandscape
+          ? index % daysInGrid
+          : Math.floor(index / monthsInYear);
+
+        selectedDay = yearLandscape
+          ? month * daysInGrid + day
+          : day * monthsInYear + month;
+      }
       offsets.clear();
       previousYearLandscape = yearLandscape;
-      selectedDay = undefined;
       pointer = undefined;
       gesture = undefined;
       press = undefined;
@@ -924,7 +975,7 @@
 
     const target = event.target instanceof Element ? event.target : undefined;
 
-    if (target?.closest('.habit-name')) return;
+    if (target?.closest('.habit-filter')) return;
 
     const position = point(event);
 
@@ -1030,81 +1081,88 @@
   <section
     class="timeline"
     class:year-view={view === 'year'}
-    class:year-landscape={yearLandscape}
+    class:year-sidebar={yearSidebar}
   >
     <div
       class="timeline-layout"
       bind:clientWidth={layoutWidth}
-      bind:clientHeight={layoutHeight}
-      style:--year-map-width={yearMapWidth + 'px'}
-      style:--year-heading-top={yearHeadingTop + 'px'}
-      style:--year-heading-height={Math.max(0, gridHeight - yearHeadingTop) +
+      style:--grid-min-height={lifeGridMinHeight + 'px'}
+      style:--year-map-width={columns * yearPitch +
+        bleedX * 2 +
+        labelSpace +
         'px'}
+      style:--year-legend-width={legendWidth + 'px'}
+      style:--year-legend-gap={legendGap + 'px'}
+      style:--year-heading-offset={labelSize + bleedY + 'px'}
     >
-      <div class="year-heading" bind:clientWidth={headingWidth}>
-        <div class="heading-line">
-          <div class="heading-copy">
-            <h1 class="page-title">{viewTitle}</h1>
-            {#if view === 'life'}
-              <span class="page-subtitle range-note">
-                {t('Born {date}', {
-                  date: settings.date(settings.journal.birthDate)
-                })}
-              </span>
-            {/if}
-            <p class="page-subtitle heading-summary">
+      <div class="timeline-details">
+        <div class="timeline-heading">
+          <div class="heading-line">
+            <div class="heading-copy">
+              <h1 class="page-title">{viewTitle}</h1>
               {#if view === 'life'}
-                {lifeSummary}
-              {:else}
-                {t('{elapsed} days · {remaining} left · {percentage}%', {
-                  elapsed,
-                  remaining,
-                  percentage
-                })}
+                <span class="page-subtitle range-note">
+                  {t('Born {date}', {
+                    date: settings.date(settings.journal.birthDate)
+                  })}
+                </span>
               {/if}
-            </p>
-          </div>
-          {#if selectedDay !== undefined && selectedDate !== undefined}
-            <div class="selected-date">
-              <p class="page-subtitle">
-                {view === 'life'
-                  ? t('Week {week} · ', { week: selectedDay + 1 })
-                  : ''}{formatDate(selectedDate, {
-                  day: 'numeric',
-                  month: view === 'year' ? 'long' : 'short',
-                  year: view === 'life' ? 'numeric' : undefined
-                })}
+              <p class="page-subtitle heading-summary">
+                {#if view === 'life'}
+                  {lifeSummary}
+                {:else}
+                  {t('{elapsed} days · {remaining} left · {percentage}%', {
+                    elapsed,
+                    remaining,
+                    percentage
+                  })}
+                {/if}
               </p>
             </div>
-          {/if}
-          {#if view === 'year' && orderedHabits.length}
-            <ul
-              class="habit-filters"
-              aria-label={t('Habits shown on the calendar')}
-            >
-              {#each orderedHabits as habit (habit.id)}
-                <li>
-                  <button
-                    type="button"
-                    class="habit-name"
-                    aria-pressed={!hiddenHabits.has(habit.id)}
-                    style:--habit-color={habitColors[habit.color]}
-                    onclick={() => toggleHabit(habit.id)}
-                  >
-                    <span class="habit-dot" aria-hidden="true"></span>
-                    <span>{habit.name}</span>
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
+            {#if selectedDay !== undefined && selectedDate !== undefined}
+              <div class="selected-date">
+                <p class="page-subtitle">
+                  {view === 'life'
+                    ? t('Week {week} · ', { week: selectedDay + 1 })
+                    : ''}{formatDate(selectedDate, {
+                    day: 'numeric',
+                    month: view === 'year' ? 'long' : 'short',
+                    year: view === 'life' ? 'numeric' : undefined
+                  })}
+                </p>
+              </div>
+            {/if}
+          </div>
         </div>
+        {#if view === 'year' && orderedHabits.length}
+          <ul
+            class="habit-filters"
+            aria-label={t('Habits shown on the calendar')}
+          >
+            {#each orderedHabits as habit (habit.id)}
+              <li>
+                <button
+                  type="button"
+                  class="habit-filter"
+                  title={habit.name}
+                  aria-pressed={!hiddenHabits.has(habit.id)}
+                  style:--habit-color={habitColors[habit.color]}
+                  onclick={() => toggleHabit(habit.id)}
+                >
+                  <span class="habit-dot" aria-hidden="true"></span>
+                  <span class="habit-filter-name">{habit.name}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       </div>
       <div class="year-map">
         <div
           class="year-grid"
-          bind:clientWidth={lifeGridWidth}
-          bind:clientHeight={lifeGridHeight}
+          bind:clientWidth={gridWidth}
+          bind:clientHeight={gridHeight}
+          style:--label-size={labelSize + 'px'}
         >
           <div
             class="map-surface"
@@ -1112,7 +1170,6 @@
             style:width={canvasWidth + canvasLeft + 'px'}
             style:height={canvasHeight + 'px'}
             style:--cell={cell + 'px'}
-            style:--label-size={labelSize + 'px'}
           >
             {#if view === 'year' && cell}
               {#snippet axisLabels(months: boolean)}
@@ -1164,6 +1221,17 @@
 {/if}
 
 <style>
+  /* Keep the measured width stable when the legend makes the page scroll. */
+  :global(html:has(.year-view)) {
+    scrollbar-gutter: stable;
+  }
+
+  @supports not (scrollbar-gutter: stable) {
+    :global(html:has(.year-view)) {
+      overflow-y: scroll;
+    }
+  }
+
   .life-empty {
     display: flex;
     flex: 1;
@@ -1203,48 +1271,36 @@
     min-block-size: 12rem;
   }
 
-  .year-view {
-    min-block-size: 32rem;
-  }
-
-  .year-landscape {
-    min-block-size: 17rem;
-  }
-
   .timeline-layout {
     display: grid;
     flex: 1;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(var(--grid-min-height), 1fr);
     gap: clamp(0.5rem, 2vw, 1.25rem);
     min-height: 0;
     min-width: 0;
     width: 100%;
   }
 
-  .year-heading {
-    width: 100%;
-    min-width: 0;
-  }
-
   .year-view .timeline-layout {
-    display: flex;
+    grid-template-areas: 'heading' 'map' 'filters';
+    grid-template-columns: minmax(0, var(--year-map-width));
+    grid-template-rows: auto auto 1fr;
     justify-content: center;
-    gap: 0;
   }
 
-  .year-view .year-heading {
-    flex: 0 0 clamp(7rem, 24vw, 14rem);
-    align-self: flex-start;
-    max-height: var(--year-heading-height);
-    margin-top: var(--year-heading-top);
-    overflow: auto;
-    padding: 0 0.125rem 0.125rem;
+  .timeline-details {
+    display: contents;
+  }
+
+  .year-view .timeline-heading {
+    grid-area: heading;
   }
 
   .year-view .heading-line {
-    flex-direction: column;
-    gap: 0.75rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(37%, 12rem);
+    gap: 0.5rem;
   }
 
   .year-map {
@@ -1256,8 +1312,17 @@
   }
 
   .year-view .year-map {
-    order: -1;
-    flex: 0 1 var(--year-map-width);
+    grid-area: map;
+    grid-template-rows: auto;
+    align-self: start;
+  }
+
+  .year-view .year-grid {
+    padding: var(--label-size) 0 0 var(--label-size);
+  }
+
+  .timeline-heading {
+    min-width: 0;
   }
 
   .heading-line {
@@ -1277,14 +1342,15 @@
     gap: 0.25rem;
   }
 
-  .year-heading h1 {
+  .timeline-heading h1 {
     flex: none;
     overflow-wrap: anywhere;
   }
 
-  .year-heading p {
+  .timeline-heading p {
     min-width: 0;
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
   .heading-summary {
@@ -1301,45 +1367,36 @@
     text-align: right;
   }
 
-  .year-view .selected-date {
-    width: 100%;
-    margin-inline-start: 0;
-    text-align: left;
-  }
-
   .habit-filters {
     display: flex;
+    grid-area: filters;
     flex-direction: column;
   }
 
-  .habit-name {
-    display: inline-flex;
-    min-height: 1.5rem;
+  .habit-filters li {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .habit-filter {
+    display: flex;
+    min-block-size: 1.625rem;
+    inline-size: 100%;
     align-items: center;
     gap: 0.625rem;
+    padding-block: 0.125rem;
     font-size: 0.875rem;
+    line-height: 1.25;
     overflow-wrap: anywhere;
-    text-align: left;
+    text-align: start;
     transition: color var(--motion-feedback);
   }
 
-  .habit-name[aria-pressed='true']:hover,
-  .habit-name[aria-pressed='true']:focus-visible {
+  .habit-filter[aria-pressed='true']:is(:hover, :focus-visible) {
     color: var(--habit-color);
   }
 
-  .habit-name span:last-child {
-    transition:
-      transform var(--motion-feedback),
-      color var(--motion-feedback);
-  }
-
-  .habit-name:hover span:last-child,
-  .habit-name:focus-visible span:last-child {
-    transform: translateX(0.25rem);
-  }
-
-  .habit-name[aria-pressed='false'] {
+  .habit-filter[aria-pressed='false'] {
     color: var(--muted);
   }
 
@@ -1352,7 +1409,7 @@
     transition: background-color var(--motion-feedback);
   }
 
-  .habit-name[aria-pressed='false'] .habit-dot {
+  .habit-filter[aria-pressed='false'] .habit-dot {
     background-color: var(--muted);
   }
 
@@ -1364,19 +1421,12 @@
     width: 100%;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
-    touch-action: none;
+    touch-action: pan-y;
   }
 
   .map-surface {
     position: relative;
     user-select: none;
-  }
-
-  .year-view .map-surface {
-    position: absolute;
-    top: 50%;
-    right: 0;
-    transform: translateY(-50%);
   }
 
   .column-labels,
@@ -1403,5 +1453,54 @@
 
   .day-labels {
     font-weight: bold;
+  }
+
+  .column-labels.day-labels {
+    font-size: clamp(0.625rem, calc(var(--cell) * 0.58), 0.75rem);
+  }
+
+  .year-sidebar .timeline-layout {
+    grid-template-areas: 'map details';
+    grid-template-columns: minmax(0, var(--year-map-width)) var(
+        --year-legend-width
+      );
+    grid-template-rows: auto;
+    justify-content: center;
+    align-content: safe center;
+    column-gap: var(--year-legend-gap);
+  }
+
+  .year-sidebar .timeline-details {
+    display: block;
+    grid-area: details;
+    min-inline-size: 0;
+    padding-block-start: var(--year-heading-offset);
+  }
+
+  .year-sidebar .heading-line {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .year-sidebar .page-title {
+    font-size: 1.875rem;
+  }
+
+  .year-sidebar .selected-date {
+    margin-inline-start: 0;
+    text-align: start;
+  }
+
+  .year-sidebar .habit-filters {
+    margin-block-start: 0.75rem;
+  }
+
+  .year-sidebar .habit-filter-name {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 </style>

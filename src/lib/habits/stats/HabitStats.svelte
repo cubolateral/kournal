@@ -62,7 +62,7 @@
   </p>
   {#if habit.description}
     <p
-      class="mt-5 max-w-prose text-sm leading-relaxed whitespace-pre-wrap break-words"
+      class="mt-5 max-w-prose text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
     >
       {habit.description}
     </p>

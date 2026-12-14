@@ -39,8 +39,9 @@
   overscroll-behavior: contain;
   --motion-feedback: 150ms ease;
   --motion-settle: 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  --page-gutter: clamp(0.5rem, 5vw, 5.25rem);
+  --page-gutter: clamp(0.875rem, 4vw, 5.25rem);
   --page-block-gutter: clamp(1rem, 3vw, 2rem);
+  --page-title-size: clamp(1.375rem, 1.125rem + 1.5vw, 1.875rem);
   --ui-radius: 16px;
   --panel: #000000;
   --popup: #0a0a0a;
@@ -84,6 +85,7 @@ body {
 
 .page-title {
   @apply text-3xl font-normal tracking-tight text-ink;
+  font-size: var(--page-title-size);
 }
 
 .page-subtitle {
@@ -148,7 +150,7 @@ button:disabled {
 }
 
 .tracker {
-  --habit-width: 15rem;
+  --habit-width: clamp(7.25rem, 33vw, 15rem);
   --day-width: 2rem;
 }
 
@@ -326,6 +328,8 @@ dialog::backdrop {
 
 .popover {
   @apply fixed inset-auto m-0 max-w-[calc(100vw-1rem)] p-1;
+  max-block-size: calc(100dvh - 1rem);
+  overflow-y: auto;
 }
 
 .menu-option {
@@ -340,12 +344,6 @@ dialog::backdrop {
 
 .menu-option:focus-visible {
   outline-offset: -2px;
-}
-
-@media (max-width: 39.99rem) {
-  .tracker {
-    --habit-width: 9rem;
-  }
 }
 
 :root[data-motion='reduce'] {

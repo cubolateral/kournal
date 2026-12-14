@@ -142,7 +142,7 @@
 </script>
 
 <section>
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-x-3">
     <h2>{t('Score')}</h2>
     <ChartOptions
       label={t('Score date range')}
