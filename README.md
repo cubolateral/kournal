@@ -28,7 +28,9 @@ npx firebase-tools login
 npx firebase-tools deploy --only hosting,firestore --project PROJECT_ID
 ```
 
-Each account gets its own private habits and synced tracker title.
+Each account gets private habits and synced journal preferences, including the tracker title, date format, first day of the week, start of day, and Life settings. Language, appearance, motion, and remembered filters stay on the device.
+
+If you are upgrading an existing instance, deploy the updated Firestore rules before using the new journal preferences. Use **Settings → Export journal** to download a JSON copy of your habits and journal preferences.
 
 ## Desktop app
 

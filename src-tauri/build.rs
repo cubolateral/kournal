@@ -25,7 +25,12 @@ fn main() {
     }
 
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["google_sign_in", "google_sign_in_configured"]),
+        tauri_build::AppManifest::new().commands(&[
+            "google_sign_in",
+            "google_sign_in_configured",
+            "export_journal",
+            "open_about",
+        ]),
     ))
     .expect("Could not build Tauri app");
 }

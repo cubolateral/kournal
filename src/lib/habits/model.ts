@@ -58,21 +58,21 @@ export type HabitChange =
   | { type: 'record'; id: string; day: string; status: Status }
   | { type: 'move'; id: string; otherId: string };
 
-export function frequencyLabel(habit: HabitDetails) {
-  if (habit.frequency !== 'custom') return frequencies[habit.frequency];
-
-  const unit = habit.times === 1 ? 'time' : 'times';
-
-  return habit.days === 1
-    ? `${habit.times} ${unit} per day`
-    : `${habit.times} ${unit} every ${habit.days} days`;
-}
-
 export function dayKey(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
 
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+export function journalDay(now: Date, startOfDay: string) {
+  const [hours, minutes] = startOfDay.split(':').map(Number);
+  const date = new Date(now);
+
+  if (now.getHours() * 60 + now.getMinutes() < hours * 60 + minutes)
+    date.setDate(date.getDate() - 1);
+
+  return dayKey(date);
 }
 
 const weekday = new Intl.DateTimeFormat('en', { weekday: 'short' });

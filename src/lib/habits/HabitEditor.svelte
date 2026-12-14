@@ -1,5 +1,9 @@
 <script lang="ts">
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import { getSettings } from '$lib/settings';
+  import LineInput from '$lib/controls/LineInput.svelte';
+  import LineSelect from '$lib/controls/LineSelect.svelte';
+  import RadioOption from '$lib/controls/RadioOption.svelte';
+  import LineTextarea from '$lib/controls/LineTextarea.svelte';
   import X from '@lucide/svelte/icons/x';
   import { onMount } from 'svelte';
   import {
@@ -10,6 +14,8 @@
     type HabitColor,
     type HabitDetails
   } from './model';
+
+  const { t } = getSettings();
 
   let {
     habit,
@@ -23,6 +29,9 @@
 
   let dialog: HTMLDialogElement;
   let name = $state('');
+  let nameInput: HTMLInputElement | undefined = $state();
+  let nameInvalid = $state(false);
+  const nameErrorId = $props.id();
   let description = $state('');
   let color = $state<HabitColor>(defaultHabitColor);
   let frequency = $state<HabitDetails['frequency']>('daily');
@@ -43,7 +52,7 @@
       }
     }
     dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('input')?.focus();
+    nameInput?.focus();
   });
 
   async function submit(event: SubmitEvent) {
@@ -53,11 +62,23 @@
     const title = name.trim();
 
     if (!title) {
-      error = 'Enter a habit name.';
+      error = '';
+      nameInvalid = true;
+      nameInput?.focus();
 
       return;
     }
-    if (frequency === 'custom' && (!times || !days || times > days)) {
+    nameInvalid = false;
+    if (
+      frequency === 'custom' &&
+      (!times ||
+        !days ||
+        times < 1 ||
+        times > days ||
+        days > 2147483647 ||
+        !Number.isInteger(times) ||
+        !Number.isInteger(days))
+    ) {
       error = 'Enter a frequency between one time and once per day.';
 
       return;
@@ -89,11 +110,11 @@
   }}
 >
   <div class="dialog-header">
-    <h2 id="habit-form-title">{habit ? 'Edit habit' : 'New habit'}</h2>
+    <h2 id="habit-form-title">{t(habit ? 'Edit habit' : 'New habit')}</h2>
     <button
       class="icon-button"
       type="button"
-      aria-label="Close"
+      aria-label={t('Close')}
       onclick={() => dialog.close()}
       disabled={busy}
     >
@@ -101,71 +122,84 @@
     </button>
   </div>
 
-  <form class="dialog-body space-y-5" onsubmit={submit}>
+  <form class="dialog-body space-y-5" onsubmit={submit} novalidate>
     <label class="form-field">
-      <span>Name</span>
-      <input class="control" bind:value={name} maxlength={100} required />
+      <span>{t('Name')}</span>
+      <div>
+        <LineInput
+          bind:element={nameInput}
+          bind:value={name}
+          maxlength={100}
+          required
+          aria-invalid={nameInvalid}
+          aria-describedby={nameInvalid ? nameErrorId : undefined}
+          oninput={() => (nameInvalid = false)}
+        />
+        <div
+          class="collapsible"
+          class:open={nameInvalid}
+          aria-hidden={!nameInvalid}
+        >
+          <div class="min-h-0">
+            <span
+              id={nameErrorId}
+              class="block pt-1 text-sm text-missed"
+              role="alert"
+            >
+              {t('Enter a habit name.')}
+            </span>
+          </div>
+        </div>
+      </div>
     </label>
 
     <label class="form-field">
-      <span>Description <span class="text-muted">(optional)</span></span>
-      <textarea
-        class="control min-h-20 resize-y"
-        bind:value={description}
-        maxlength={600}
-        rows={3}></textarea>
+      <span>
+        {t('Description')} <span class="text-muted">{t('(optional)')}</span>
+      </span>
+      <LineTextarea bind:value={description} maxlength={600} rows={3} />
     </label>
 
     <fieldset>
-      <legend>Color</legend>
+      <legend>{t('Color')}</legend>
       <div class="mt-1 flex flex-wrap gap-1">
         {#each Object.keys(habitColors) as option (option)}
           {@const choice = option as HabitColor}
-          <label
+          <RadioOption
             class="grid size-8 cursor-pointer place-items-center"
-            title={choice}
+            title={t(choice)}
+            name="habit-color"
+            checked={color === choice}
+            onchange={() => (color = choice)}
           >
-            <input
-              class="peer sr-only"
-              type="radio"
-              name="habit-color"
-              value={choice}
-              bind:group={color}
-            />
-            <span class="sr-only">{choice}</span>
+            <span class="sr-only">{t(choice)}</span>
             <span
-              class="size-5 rounded-full peer-checked:ring-2 peer-checked:ring-ink peer-checked:ring-offset-2 peer-checked:ring-offset-panel peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4"
+              class="size-5 rounded-full peer-checked:ring-2 peer-checked:ring-ink peer-checked:ring-offset-2 peer-checked:ring-offset-panel peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 [transition:scale_var(--motion-feedback)] hover:scale-110"
               style:background={habitColors[choice]}
             ></span>
-          </label>
+          </RadioOption>
         {/each}
       </div>
     </fieldset>
 
-    <label class="form-field">
-      <span>Frequency</span>
-      <span class="relative">
-        <select
-          class="control w-full appearance-none pr-10"
-          bind:value={frequency}
-        >
-          {#each Object.entries(frequencies) as [value, label] (value)}
-            <option {value}>{label}</option>
-          {/each}
-        </select>
-        <ChevronDown
-          size={15}
-          class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted"
-        />
-      </span>
-    </label>
+    <div class="form-field">
+      <span>{t('Frequency')}</span>
+      <LineSelect
+        label={t('Frequency')}
+        value={frequency}
+        options={Object.entries(frequencies).map(([value, label]) => ({
+          value: value as HabitDetails['frequency'],
+          label: t(label)
+        }))}
+        onchange={(value) => (frequency = value)}
+      />
+    </div>
 
     {#if frequency === 'custom'}
       <div class="grid grid-cols-2 gap-3">
         <label class="form-field">
-          <span>Times</span>
-          <input
-            class="control w-full"
+          <span>{t('Times')}</span>
+          <LineInput
             type="number"
             bind:value={times}
             min={1}
@@ -174,9 +208,8 @@
           />
         </label>
         <label class="form-field">
-          <span>Every (days)</span>
-          <input
-            class="control w-full"
+          <span>{t('Every (days)')}</span>
+          <LineInput
             type="number"
             bind:value={days}
             min={1}
@@ -188,7 +221,7 @@
     {/if}
 
     {#if error}
-      <p class="text-sm text-missed" role="alert">{error}</p>
+      <p class="control-reveal text-sm text-missed" role="alert">{t(error)}</p>
     {/if}
 
     <div class="flex justify-end gap-2 pt-1">
@@ -198,10 +231,10 @@
         onclick={() => dialog.close()}
         disabled={busy}
       >
-        Cancel
+        {t('Cancel')}
       </button>
       <button type="submit" class="primary-button" disabled={busy}>
-        {busy ? 'Saving…' : habit ? 'Save changes' : 'Create habit'}
+        {t(busy ? 'Saving…' : habit ? 'Save changes' : 'Create habit')}
       </button>
     </div>
   </form>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   applyHabitChange,
+  journalDay,
   recentDays,
   recordStatus,
   sampleHabits
@@ -52,4 +53,14 @@ test('manual movement swaps order without replacing habit data', () => {
 
   assert.deepEqual(moved[0], { ...first, order: second.order });
   assert.deepEqual(moved[1], { ...second, order: first.order });
+});
+
+test('a custom day boundary uses local time and can cross into the previous year', () => {
+  const before = new Date(2026, 0, 1, 3, 59);
+  const atBoundary = new Date(2026, 0, 1, 4, 0);
+
+  assert.equal(journalDay(before, '04:00'), '2025-12-31');
+  assert.equal(journalDay(atBoundary, '04:00'), '2026-01-01');
+  assert.equal(journalDay(before, '00:00'), '2026-01-01');
+  assert.equal(before.getDate(), 1);
 });

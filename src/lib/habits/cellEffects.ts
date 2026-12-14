@@ -39,7 +39,6 @@ export function selectedPressProgress(progress: number) {
       3 * inverse * parameter ** 2 * 0.2 +
       parameter ** 3;
     if (position < progress) start = parameter;
-
     else end = parameter;
   }
 

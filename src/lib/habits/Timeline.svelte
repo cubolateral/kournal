@@ -1,15 +1,11 @@
 <script lang="ts">
-  let { initialView }: { initialView: 'year' | 'life' } = $props();
-
+  import { getSettings } from '$lib/settings';
+  import { resolve } from '$app/paths';
   import { onMount, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { getJournal } from '$lib/habits/journal';
   import { habitColors, type Habit } from '$lib/habits/model';
-  import {
-    dayNumber,
-    formatDate,
-    monthStart
-  } from '$lib/habits/stats/statistics';
+  import { dayNumber, dateKey, monthStart } from '$lib/habits/stats/statistics';
   import {
     circleScale,
     effectScaleForViewport,
@@ -27,13 +23,20 @@
     unknownReach
   } from '$lib/habits/cellEffects';
 
+  const settings = getSettings();
+  const { t } = settings;
+  let { initialView }: { initialView: 'year' | 'life' } = $props();
+
   const journal = getJournal();
   const canvasBleedX = 28;
   const canvasBleedY = 28;
   const dragThreshold = 5;
 
-  const exampleBirthDate = '2000-01-01';
-  const lifeWeeks = 90 * 52;
+  const lifeWeeks = $derived(settings.journal.lifeSpan * 52);
+
+  function formatDate(day: number, options?: Intl.DateTimeFormatOptions) {
+    return settings.date(dateKey(day), options);
+  }
   const monthsInYear = 12;
   const daysInGrid = 31;
   const labelSize = 24;
@@ -88,7 +91,6 @@
   let previousYearLandscape = false;
 
   const landscape = new MediaQuery('orientation: landscape');
-  const reducedMotion = new MediaQuery('prefers-reduced-motion: reduce');
   const yearLandscape = $derived(view === 'year' && landscape.current);
   const today = $derived(dayNumber(journal.today));
   const year = $derived(Number(journal.today.slice(0, 4)));
@@ -112,7 +114,7 @@
       return date < (yearMonths[month + 1] ?? nextYearStart) ? date : undefined;
     })
   );
-  const birthDay = dayNumber(exampleBirthDate);
+  const birthDay = $derived(dayNumber(settings.journal.birthDate));
   const units = $derived(view === 'year' ? yearDays.length : lifeWeeks);
   const total = $derived(
     view === 'year' ? nextYearStart - yearStart : lifeWeeks
@@ -120,15 +122,21 @@
   const elapsed = $derived(
     view === 'year'
       ? today - yearStart + 1
-      : Math.min(lifeWeeks, Math.floor((today - birthDay) / 7) + 1)
+      : Math.min(lifeWeeks, Math.max(0, Math.floor((today - birthDay) / 7) + 1))
   );
   const remaining = $derived(total - elapsed);
   const percentage = $derived(Math.round((elapsed / total) * 100));
-  const viewTitle = $derived(view === 'year' ? String(year) : 'Life');
+  const viewTitle = $derived(view === 'year' ? String(year) : t('Life'));
   const lifeSummary = $derived(
-    `${elapsed.toLocaleString()} / ${lifeWeeks.toLocaleString()} weeks · ${percentage}%`
+    t('{elapsed} / {total} weeks · {percentage}%', {
+      elapsed: elapsed.toLocaleString(settings.locale),
+      total: lifeWeeks.toLocaleString(settings.locale),
+      percentage
+    })
   );
-  const repulsionReachPx = $derived(unknownReach * effectScale);
+  const repulsionReachPx = $derived(
+    settings.reducedMotion ? 0 : unknownReach * effectScale
+  );
   const repulsionForcePx = $derived(repulsionReachPx / 4);
   const bleedX = $derived(Math.min(canvasBleedX, gridWidth * 0.12));
   const bleedY = $derived(Math.min(canvasBleedY, gridHeight * 0.12));
@@ -222,7 +230,7 @@
   function snapshotWeights(time: number): WeightedSnapshot[] {
     const target = { snapshot: habitSnapshot, weight: 1 };
 
-    if (!filterTransition || reducedMotion.current) return [target];
+    if (!filterTransition || settings.reducedMotion) return [target];
 
     const progress = Math.max(
       0,
@@ -247,7 +255,7 @@
   function toggleHabit(id: string) {
     const time = performance.now();
 
-    filterTransition = reducedMotion.current
+    filterTransition = settings.reducedMotion
       ? undefined
       : { from: snapshotWeights(time), start: time };
     const next = new Set(hiddenHabits);
@@ -520,7 +528,6 @@
         ? selectedReleaseDuration
         : selectedPressDuration;
       if (time - press.start < duration) moving = true;
-
       else if (press.releasing) press = undefined;
     }
 
@@ -944,7 +951,7 @@
       index,
       dragging: false
     };
-    if (index !== undefined)
+    if (index !== undefined && !settings.reducedMotion)
       press = {
         index,
         start: time,
@@ -972,7 +979,6 @@
           ? gesture.index
           : undefined;
       if (view === 'year') selectedDay = day === selectedDay ? undefined : day;
-
       else if (day !== undefined) selectedDay = day;
     }
     if (
@@ -1012,7 +1018,15 @@
   onblur={clearPointer}
 />
 
-{#if journal.today}
+{#if view === 'life' && !settings.journal.birthDate}
+  <section class="life-empty" aria-labelledby="life-empty-title">
+    <h1 id="life-empty-title" class="page-title">{t('Life')}</h1>
+    <p class="life-empty-copy">{t('Set your date of birth')}</p>
+    <a class="life-empty-link" href={resolve('/settings') + '/#life'}>
+      {t('Choose a birth date')}
+    </a>
+  </section>
+{:else if journal.today}
   <section
     class="timeline"
     class:year-view={view === 'year'}
@@ -1033,14 +1047,20 @@
             <h1 class="page-title">{viewTitle}</h1>
             {#if view === 'life'}
               <span class="page-subtitle range-note">
-                Example · born 1 Jan 2000
+                {t('Born {date}', {
+                  date: settings.date(settings.journal.birthDate)
+                })}
               </span>
             {/if}
             <p class="page-subtitle heading-summary">
               {#if view === 'life'}
                 {lifeSummary}
               {:else}
-                {elapsed} days · {remaining} left · {percentage}%
+                {t('{elapsed} days · {remaining} left · {percentage}%', {
+                  elapsed,
+                  remaining,
+                  percentage
+                })}
               {/if}
             </p>
           </div>
@@ -1048,7 +1068,7 @@
             <div class="selected-date">
               <p class="page-subtitle">
                 {view === 'life'
-                  ? `Week ${selectedDay + 1} · `
+                  ? t('Week {week} · ', { week: selectedDay + 1 })
                   : ''}{formatDate(selectedDate, {
                   day: 'numeric',
                   month: view === 'year' ? 'long' : 'short',
@@ -1058,7 +1078,10 @@
             </div>
           {/if}
           {#if view === 'year' && orderedHabits.length}
-            <ul class="habit-filters" aria-label="Habits shown on the calendar">
+            <ul
+              class="habit-filters"
+              aria-label={t('Habits shown on the calendar')}
+            >
               {#each orderedHabits as habit (habit.id)}
                 <li>
                   <button
@@ -1141,6 +1164,38 @@
 {/if}
 
 <style>
+  .life-empty {
+    display: flex;
+    flex: 1;
+    min-height: min(58dvh, 36rem);
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    padding: 2rem 1rem;
+    text-align: center;
+  }
+
+  .life-empty-copy {
+    margin-block-start: 0.25rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+
+  .life-empty-link {
+    margin-block-start: 0.5rem;
+    color: var(--ink);
+    font-size: 1rem;
+    text-decoration: none;
+    text-underline-offset: 0;
+    transition: color var(--motion-feedback);
+  }
+
+  .life-empty-link:hover,
+  .life-empty-link:focus-visible {
+    color: var(--muted);
+  }
+
   .timeline {
     display: flex;
     flex: 1;

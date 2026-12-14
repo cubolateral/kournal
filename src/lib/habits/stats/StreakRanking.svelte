@@ -1,10 +1,18 @@
 <script lang="ts">
-  import { formatDate, type Streak } from './statistics';
+  import { getSettings } from '$lib/settings';
+  import { dateKey, type Streak } from './statistics';
+
+  const settings = getSettings();
+  const { t } = settings;
+
+  function formatDate(day: number, options?: Intl.DateTimeFormatOptions) {
+    return settings.date(dateKey(day), options);
+  }
   let { streaks }: { streaks: Streak[] } = $props();
 </script>
 
 <section>
-  <h2>Best streaks</h2>
+  <h2>{t('Best streaks')}</h2>
   {#if streaks.length}
     <ol class="mt-6 grid gap-5">
       {#each streaks.slice(0, 5) as streak, i (streak.start)}
@@ -16,7 +24,7 @@
             style:color={i === 0 ? 'var(--habit-color)' : undefined}
           >
             {streak.duration}
-            {streak.duration === 1 ? 'day' : 'days'}
+            {t(streak.duration === 1 ? 'day' : 'days')}
           </strong>
           <span class="text-muted">
             {formatDate(streak.start)} – {formatDate(streak.end)}
@@ -24,9 +32,8 @@
           <div class="w-full" aria-hidden="true">
             <div
               class="streak-bar"
-              style:background={i === 0
-                ? 'var(--habit-color)'
-                : 'color-mix(in srgb, var(--habit-color) 50%, black)'}
+              style:background="var(--habit-color)"
+              style:opacity={i === 0 ? 1 : 0.5}
               style:height="var(--mark-diameter)"
               style:width={(streak.duration / streaks[0].duration) * 100 + '%'}
             ></div>
@@ -35,7 +42,7 @@
       {/each}
     </ol>
   {:else}
-    <p class="mt-2 text-xs text-muted">No streaks yet.</p>
+    <p class="mt-2 text-xs text-muted">{t('No streaks yet.')}</p>
   {/if}
 </section>
 
@@ -46,11 +53,11 @@
     transition:
       width var(--motion-settle),
       background-color var(--motion-feedback),
+      opacity var(--motion-feedback),
       scale var(--motion-settle);
   }
 
   @starting-style {
-
     .streak-bar {
       scale: 0.94 1;
     }

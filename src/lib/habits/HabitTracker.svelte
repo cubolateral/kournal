@@ -1,6 +1,8 @@
 <script lang="ts">
+  import LineInput from '$lib/controls/LineInput.svelte';
+  import { getSettings } from '$lib/settings';
   import ListFilter from '@lucide/svelte/icons/list-filter';
-  import Pencil from '@lucide/svelte/icons/pencil';
+  import FieldFrame from '$lib/controls/FieldFrame.svelte';
   import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
@@ -14,6 +16,11 @@
     type HabitChange,
     type HabitDetails
   } from './model';
+  import { readLocal, writeLocal } from '$lib/preferences';
+  import { untrack } from 'svelte';
+
+  const settings = getSettings();
+  const { t } = settings;
 
   let {
     habits,
@@ -29,10 +36,20 @@
     onRenameTitle: (title: string) => Promise<boolean>;
   } = $props();
 
+  const saved = untrack(() =>
+    settings.device.rememberFilters
+      ? readLocal(settings.filterStorageKey, {
+          sortByName: false,
+          showArchived: false,
+          hideDone: false
+        })
+      : { sortByName: false, showArchived: false, hideDone: false }
+  );
+
   let search = $state('');
-  let sortByName = $state(false);
-  let showArchived = $state(false);
-  let hideDone = $state(false);
+  let sortByName = $state(saved.sortByName);
+  let showArchived = $state(saved.showArchived);
+  let hideDone = $state(saved.hideDone);
   let searchOpen = $state(false);
   let titleDraft = $state('Habits');
   let editingTitle = $state(false);
@@ -48,12 +65,17 @@
   let titleInput = $state<HTMLInputElement>();
   let confirmDelete: HTMLDialogElement;
 
+  $effect(() => {
+    if (settings.device.rememberFilters)
+      writeLocal(settings.filterStorageKey, {
+        sortByName,
+        showArchived,
+        hideDone
+      });
+  });
+
   const dateHeading = $derived(
-    today
-      ? new Intl.DateTimeFormat('en', { dateStyle: 'full' }).format(
-          new Date(`${today}T12:00:00`)
-        )
-      : ''
+    today ? settings.date(today, { dateStyle: 'full' }) : ''
   );
   const visible = $derived(
     habits
@@ -69,7 +91,9 @@
         (a, b) =>
           Number(a.archived) - Number(b.archived) ||
           (sortByName
-            ? a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
+            ? a.name.localeCompare(b.name, settings.locale, {
+                sensitivity: 'base'
+              })
             : a.order.localeCompare(b.order)) ||
           a.id.localeCompare(b.id)
       )
@@ -78,15 +102,18 @@
   async function editTitle() {
     titleDraft = title;
     editingTitle = true;
+    if (titleInput) {
+      titleInput.readOnly = false;
+      titleInput.focus();
+    }
     await tick();
-    titleInput?.focus();
     titleInput?.select();
   }
 
   async function saveTitle() {
     if (!editingTitle || titleSaving) return;
 
-    const nextTitle = titleDraft.trim() || 'Habits';
+    const nextTitle = titleDraft.trim() || t('Habits');
 
     editingTitle = false;
     if (nextTitle === title) return;
@@ -183,53 +210,64 @@
   }
 </script>
 
-<div class="mb-7 flex flex-wrap items-start justify-between gap-3 sm:mb-9">
-  <div class="min-w-0">
-    <div class="title-heading">
-      {#if editingTitle}
-        <form
-          class="title-form"
-          onsubmit={(event) => {
-            event.preventDefault();
-            saveTitle();
+<div class="mb-7 flex items-start justify-between sm:mb-9 sm:gap-3">
+  <div class="min-w-0 flex-1">
+    <FieldFrame revealArrow>
+      <form
+        class="min-w-0 flex-1"
+        onsubmit={(event) => {
+          event.preventDefault();
+          saveTitle();
+        }}
+      >
+        <h1 class="sr-only">{title}</h1>
+        <LineInput
+          showArrow={false}
+          inputClass="h-10 py-0! text-3xl! leading-10! font-normal tracking-tight"
+          bind:element={titleInput}
+          bind:value={
+            () => (editingTitle ? titleDraft : title),
+            (value) => (titleDraft = value)
+          }
+          readonly={!editingTitle}
+          aria-label={t('Rename title')}
+          maxlength={40}
+          onclick={() => {
+            if (!editingTitle) void editTitle();
           }}
-        >
-          <input
-            class="title-input"
-            bind:this={titleInput}
-            bind:value={titleDraft}
-            aria-label="Rename title"
-            maxlength="40"
-            onblur={saveTitle}
-            onkeydown={(event) => {
-              if (event.key === 'Escape') {
-                editingTitle = false;
-                titleDraft = title;
-              }
-            }}
-          />
-        </form>
-      {:else}
-        <h1 class="page-title break-words">{title}</h1>
-        <button
-          type="button"
-          class="icon-button title-edit-button"
-          aria-label="Rename title"
-          onclick={editTitle}
-        >
-          <Pencil size={16} />
-        </button>
-      {/if}
-    </div>
+          onblur={saveTitle}
+          onkeydown={(event) => {
+            if (
+              !editingTitle &&
+              (event.key === 'Enter' || event.key === 'F2')
+            ) {
+              event.preventDefault();
+              void editTitle();
+            } else if (editingTitle && event.key === 'Escape') {
+              event.preventDefault();
+              editingTitle = false;
+              titleDraft = title;
+            }
+          }}
+        />
+      </form>
+    </FieldFrame>
     {#if dateHeading}
-      <p class="page-subtitle mt-2">{dateHeading}</p>
+      <p
+        class="page-subtitle mt-2 overflow-hidden whitespace-nowrap sm:whitespace-normal"
+      >
+        {dateHeading}
+      </p>
     {/if}
   </div>
-  <div class="flex items-center gap-1">
+  <div
+    class="journal-actions relative z-1 flex shrink-0 items-start self-stretch gap-1 bg-page"
+  >
     <button
       type="button"
       class="icon-button"
-      aria-label="Search"
+      class:active={searchOpen}
+      aria-label={t('Search')}
       aria-pressed={searchOpen}
       onclick={() => (searchOpen = !searchOpen)}
     >
@@ -239,7 +277,7 @@
       type="button"
       class="icon-button"
       class:active={sortByName || showArchived || hideDone}
-      aria-label="Filter habits"
+      aria-label={t('Filter habits')}
       aria-expanded={menuOpen && menu?.type === 'filters'}
       onclick={(event) =>
         trackerMenu.show(event.currentTarget, { type: 'filters' })}
@@ -250,27 +288,25 @@
       type="button"
       class="icon-button"
       onclick={() => (editor = { habit: null })}
-      aria-label="New habit"
+      aria-label={t('New habit')}
     >
       <Plus size={19} />
     </button>
   </div>
 </div>
 
-<section class="tracker" aria-label="Habit tracker">
-  {#if searchOpen}
-    <div class="mb-3">
-      <label class="search-field">
-        <input
-          class="min-w-0 grow bg-transparent outline-none!"
-          type="search"
-          placeholder="Search habits"
-          aria-label="Search habits"
-          bind:value={search}
-        />
-      </label>
+<section class="tracker" aria-label={t('Habit tracker')}>
+  <div class="collapsible" class:open={searchOpen} inert={!searchOpen}>
+    <div class="collapsible-content">
+      <LineInput
+        class="mb-3"
+        type="search"
+        placeholder={t('Search habits')}
+        aria-label={t('Search habits')}
+        bind:value={search}
+      />
     </div>
-  {/if}
+  </div>
 
   <HabitGrid
     {visible}
@@ -288,7 +324,7 @@
     {#snippet empty()}
       <div class="empty-state">
         {#if search.trim() || habits.length}
-          <p>No matching habits.</p>
+          <p>{t('No matching habits.')}</p>
           <button
             type="button"
             class="text-button mt-2"
@@ -298,16 +334,16 @@
               hideDone = false;
             }}
           >
-            Show all habits
+            {t('Show all habits')}
           </button>
         {:else}
-          <p>No habits yet.</p>
+          <p>{t('No habits yet.')}</p>
           <button
             type="button"
             class="text-button mt-2"
             onclick={() => (editor = { habit: null })}
           >
-            Create a habit
+            {t('Create a habit')}
           </button>
         {/if}
       </div>
@@ -346,11 +382,11 @@
   }}
 >
   <div class="dialog-header">
-    <h2 id="delete-title">Delete habit</h2>
+    <h2 id="delete-title">{t('Delete habit')}</h2>
     <button
       type="button"
       class="icon-button"
-      aria-label="Close"
+      aria-label={t('Close')}
       onclick={() => confirmDelete.close()}
       disabled={deleteBusy}
     >
@@ -360,11 +396,11 @@
   {#if deleting}
     <div class="dialog-body">
       <p class="text-sm">
-        Delete <strong>{deleting.name}</strong> and its daily records?
+        {t('Delete')} <strong>{deleting.name}</strong> and its daily records?
       </p>
       {#if deleteError}
         <p class="mt-3 text-sm text-missed" role="alert">
-          Could not delete this habit. Try again.
+          {t('Could not delete this habit. Try again.')}
         </p>
       {/if}
       <div class="mt-5 flex justify-end gap-2">
@@ -374,7 +410,7 @@
           onclick={() => confirmDelete.close()}
           disabled={deleteBusy}
         >
-          Cancel
+          {t('Cancel')}
         </button>
         <button
           type="button"
@@ -382,9 +418,21 @@
           onclick={removeHabit}
           disabled={deleteBusy}
         >
-          {deleteBusy ? 'Deleting…' : 'Delete habit'}
+          {t(deleteBusy ? 'Deleting…' : 'Delete habit')}
         </button>
       </div>
     </div>
   {/if}
 </dialog>
+
+<style>
+  .journal-actions::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 100%;
+    inline-size: 1.125rem;
+    background: linear-gradient(to left, var(--page) 10%, transparent);
+    pointer-events: none;
+  }
+</style>

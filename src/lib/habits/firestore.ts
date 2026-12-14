@@ -10,6 +10,7 @@ import {
   setDoc,
   updateDoc
 } from 'firebase/firestore';
+import { journalDefaults, type JournalPreferences } from '$lib/preferences';
 import { firebaseApp } from '$lib/firebase';
 import {
   defaultHabitColor,
@@ -65,22 +66,29 @@ export function watchHabits(
   );
 }
 
-export function watchHabitTitle(
+export function watchPreferences(
   uid: string,
-  receive: (title: string) => void,
+  receive: (preferences: JournalPreferences & { habitTitle: string }) => void,
   fail: () => void
 ) {
   return onSnapshot(
     preferenceDocument(uid),
     (snapshot) => {
-      receive(snapshot.data()?.habitTitle ?? 'Habits');
+      receive({ ...journalDefaults, habitTitle: '', ...snapshot.data() });
     },
     fail
   );
 }
 
 export async function writeHabitTitle(uid: string, title: string) {
-  await setDoc(preferenceDocument(uid), { habitTitle: title });
+  await setDoc(preferenceDocument(uid), { habitTitle: title }, { merge: true });
+}
+
+export async function writePreferences(
+  uid: string,
+  patch: Partial<JournalPreferences>
+) {
+  await setDoc(preferenceDocument(uid), patch, { merge: true });
 }
 
 export async function writeHabit(uid: string, change: HabitChange) {

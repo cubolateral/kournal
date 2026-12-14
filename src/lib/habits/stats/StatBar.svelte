@@ -44,15 +44,22 @@
     position: relative;
     width: var(--mark-diameter);
     border-radius: calc(var(--mark-diameter) / 2);
-    background: color-mix(in srgb, var(--habit-color) 50%, black);
     transition:
       height var(--motion-settle),
-      background-color var(--motion-feedback),
       opacity var(--motion-feedback);
   }
 
-  @starting-style {
+  .bar::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--habit-color);
+    content: '';
+    opacity: 0.5;
+    transition: opacity var(--motion-feedback);
+  }
 
+  @starting-style {
     .bar {
       opacity: 0;
     }
@@ -60,6 +67,7 @@
 
   .value {
     position: absolute;
+    z-index: 1;
     bottom: 100%;
     left: 50%;
     transform: translateX(-50%);
@@ -72,7 +80,11 @@
   }
 
   .highlight .bar {
-    background: var(--habit-color);
+    opacity: 1;
+  }
+
+  .highlight .bar::before {
+    opacity: 1;
   }
 
   .highlight .value {

@@ -1,8 +1,8 @@
 <script lang="ts">
+  import { getSettings } from '$lib/settings';
   import { effectScaleForViewport } from '../cellEffects';
   import { onDestroy, onMount, tick } from 'svelte';
   import { getJournal } from '../journal';
-  import { prefersReducedMotion } from 'svelte/motion';
   import {
     createRecordCanvas,
     observeRecordPalette,
@@ -25,7 +25,14 @@
     type HabitChange
   } from '../model';
   import { pan } from '../pan';
-  import { dateKey, dayNumber, formatDate, weekdayIndex } from './statistics';
+  import { dateKey, dayNumber, weekdayIndex } from './statistics';
+
+  const settings = getSettings();
+  const { t } = settings;
+
+  function formatDate(day: number, options?: Intl.DateTimeFormatOptions) {
+    return settings.date(dateKey(day), options);
+  }
 
   let {
     habit,
@@ -47,11 +54,19 @@
     if (viewport) viewport.scrollLeft = savedLeft;
   });
 
-  const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const weekdays = $derived(
+    Array.from({ length: 7 }, (_, index) =>
+      settings.date(dateKey(3 + settings.journal.firstDay + index), {
+        weekday: 'narrow'
+      })
+    )
+  );
   const headerHeight = 32;
-  const height = headerHeight + weekdays.length * pitch;
+  const height = headerHeight + 7 * pitch;
   const last = $derived(dayNumber(today));
-  const monday = $derived(last - weekdayIndex(last));
+  const weekStart = $derived(
+    last - ((weekdayIndex(last) + 8 - settings.journal.firstDay) % 7)
+  );
   const color = $derived(habitColors[habit.color]);
 
   let canvas = $state<HTMLCanvasElement>();
@@ -61,6 +76,9 @@
   let pixelRatio = $state(1);
   let windowWidth = $state(720);
   let windowHeight = $state(720);
+  let activePointer: number | undefined;
+  let scrollSettleTimer: number | undefined;
+  let settleFrame: number | undefined;
   const effectScale = $derived(
     effectScaleForViewport(windowWidth, windowHeight)
   );
@@ -69,14 +87,18 @@
   const scrollWidth = $derived(
     Math.ceil((left + width) / pitch) * pitch + 16 * pitch
   );
+  const visibleColumns = $derived(
+    Math.floor(Math.max(0, width - pitch) / pitch)
+  );
+  const edgeRight = $derived(pitch + visibleColumns * pitch);
   const firstColumn = $derived(Math.floor(left / pitch));
   const lastColumn = $derived(Math.ceil((left + width) / pitch));
   const weeks = $derived.by(() => {
-    if (!Number.isFinite(monday)) return [];
+    if (!Number.isFinite(weekStart)) return [];
 
     return Array.from({ length: lastColumn - firstColumn + 1 }, (_, index) => {
       const column = firstColumn + index;
-      const week = monday - column * 7;
+      const week = weekStart - column * 7;
       const day = Number(dateKey(week).slice(-2));
       const number = String(day);
       const month =
@@ -85,6 +107,7 @@
     });
   });
   const cursor = $derived(keyboardDay ?? last);
+  const columnSettleDuration = 500;
 
   const renderer = createRecordCanvas();
   const edits = createRecordEdits(
@@ -127,24 +150,20 @@
     for (const { column, week, number, month } of weeks) {
       const x = (column + 1.5) * pitch - left;
 
-      const edgeExempt = column === 0;
-
       if (month)
         labels.push({
           x,
           y: 8,
           text: month,
           font,
-          color: colors.muted,
-          edgeExempt
+          color: colors.muted
         });
       labels.push({
         x,
         y: 24,
         text: number,
         font,
-        color: colors.muted,
-        edgeExempt
+        color: colors.muted
       });
       for (const [row] of weekdays.entries()) {
         const day = week + row;
@@ -158,8 +177,7 @@
           status,
           color: isAutomatic || status !== 'unknown' ? color : colors.unknown,
           automatic: isAutomatic,
-          outlined: day === keyboardDay,
-          edgeExempt: day === last
+          outlined: day === keyboardDay
         });
       }
     }
@@ -172,8 +190,9 @@
       effectScale,
       marks,
       labels,
-      reduced: prefersReducedMotion.current,
+      reduced: settings.reducedMotion,
       edgeLeft: pitch,
+      edgeRight,
       drawOverlay(context) {
         context.font = font;
         context.textAlign = 'center';
@@ -207,7 +226,7 @@
 
     const column = Math.floor((point.x + left - pitch) / pitch);
     const day =
-      monday - column * 7 + Math.floor((point.y - headerHeight) / pitch);
+      weekStart - column * 7 + Math.floor((point.y - headerHeight) / pitch);
     if (day <= last) return day;
   }
 
@@ -221,7 +240,7 @@
     const offset = offsets[event.key];
     if (offset) {
       keyboardDay = Math.min(last, cursor + offset);
-      const column = Math.floor((monday - keyboardDay + 6) / 7);
+      const column = Math.floor((weekStart - keyboardDay + 6) / 7);
       const x = (column + 1) * pitch;
       if (x < left + pitch) viewport!.scrollLeft = x - pitch;
       else if (x + pitch > left + width)
@@ -232,7 +251,77 @@
     event.preventDefault();
   }
 
+  function cancelColumnSettle() {
+    window.clearTimeout(scrollSettleTimer);
+    if (settleFrame !== undefined) cancelAnimationFrame(settleFrame);
+    scrollSettleTimer = undefined;
+    settleFrame = undefined;
+  }
+
+  function settleColumn() {
+    if (!viewport) return;
+
+    const start = viewport.scrollLeft;
+    const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const target = Math.max(
+      0,
+      Math.min(
+        Math.round(start / pitch) * pitch,
+        Math.floor(max / pitch) * pitch
+      )
+    );
+
+    if (Math.abs(target - start) < 0.75) return;
+
+    if (settings.reducedMotion) {
+      viewport.scrollLeft = target;
+      left = target;
+
+      return;
+    }
+
+    const startedAt = performance.now();
+
+    function frame(time: number) {
+      if (!viewport) return;
+
+      const progress = Math.min(1, (time - startedAt) / columnSettleDuration);
+      const eased = 1 - (1 - progress) ** 3;
+
+      viewport.scrollLeft = start + (target - start) * eased;
+      left = viewport.scrollLeft;
+      settleFrame = progress < 1 ? requestAnimationFrame(frame) : undefined;
+    }
+
+    settleFrame = requestAnimationFrame(frame);
+  }
+
+  function scheduleColumnSettle() {
+    if (activePointer !== undefined) return;
+
+    window.clearTimeout(scrollSettleTimer);
+    scrollSettleTimer = window.setTimeout(() => {
+      scrollSettleTimer = undefined;
+      settleColumn();
+    }, 140);
+  }
+
+  function beginPan(event: PointerEvent) {
+    if (!event.isPrimary) return;
+
+    activePointer = event.pointerId;
+    cancelColumnSettle();
+  }
+
+  function endPan(event: PointerEvent) {
+    if (activePointer !== event.pointerId) return;
+
+    activePointer = undefined;
+    scheduleColumnSettle();
+  }
+
   onDestroy(() => {
+    cancelColumnSettle();
     input.clear();
     renderer.destroy();
   });
@@ -243,22 +332,30 @@
   bind:innerWidth={windowWidth}
   bind:innerHeight={windowHeight}
   onpointermove={input.move}
-  onpointerup={input.end}
-  onpointercancel={input.end}
+  onpointerup={(event) => {
+    input.end(event);
+    endPan(event);
+  }}
+  onpointercancel={(event) => {
+    input.end(event);
+    endPan(event);
+  }}
   onblur={input.clear}
 />
 
 <section>
-  <h2>Calendar</h2>
+  <h2>{t('Calendar')}</h2>
   <div
     class="mt-3 overflow-x-auto select-none [scrollbar-width:none]"
     data-history-scroll
     bind:this={viewport}
     bind:clientWidth={width}
     use:pan
+    onwheel={cancelColumnSettle}
     onscroll={(event) => {
       left = event.currentTarget.scrollLeft;
       input.cancel();
+      scheduleColumnSettle();
     }}
   >
     <div style:width={scrollWidth + 'px'}>
@@ -270,9 +367,12 @@
         style:width={width + 'px'}
         style:height={height + 'px'}
         tabindex="0"
-        aria-label="Habit calendar. Arrow keys move, Enter or Space changes status."
+        aria-label={t(
+          'Habit calendar. Arrow keys move, Enter or Space changes status.'
+        )}
         onkeydown={keydown}
         onpointerdown={(event) => {
+          beginPan(event);
           keyboardDay = undefined;
           input.start(event);
         }}
@@ -282,8 +382,8 @@
     </div>
   </div>
   <span class="sr-only" aria-live="polite">
-    {formatDate(cursor, { dateStyle: 'full' })} · {statuses[
-      recordStatus(habit, dateKey(cursor))
-    ]}
+    {formatDate(cursor, { dateStyle: 'full' })} · {t(
+      statuses[recordStatus(habit, dateKey(cursor))]
+    )}
   </span>
 </section>

@@ -1,12 +1,16 @@
 <script lang="ts">
+  import RangeInput from '$lib/controls/RangeInput.svelte';
+  import { getSettings } from '$lib/settings';
   import ChartOptions from './ChartOptions.svelte';
-  import { Spring, prefersReducedMotion } from 'svelte/motion';
-  import {
-    formatDate,
-    percent,
-    scoreChange,
-    type ScorePoint
-  } from './statistics';
+  import { Spring } from 'svelte/motion';
+  import { dateKey, percent, scoreChange, type ScorePoint } from './statistics';
+
+  const settings = getSettings();
+  const { t } = settings;
+
+  function formatDate(day: number, options?: Intl.DateTimeFormatOptions) {
+    return settings.date(dateKey(day), options);
+  }
 
   let { scores, last }: { scores: ScorePoint[]; last: number } = $props();
   let range = $state(0);
@@ -108,7 +112,7 @@
 
     const center = inspect(event);
 
-    if (prefersReducedMotion.current) return;
+    if (settings.reducedMotion) return;
 
     bendCenter.target = center;
     const pull =
@@ -139,10 +143,10 @@
 
 <section>
   <div class="flex items-center justify-between">
-    <h2>Score</h2>
+    <h2>{t('Score')}</h2>
     <ChartOptions
-      label="Score date range"
-      choices={ranges}
+      label={t('Score date range')}
+      choices={ranges.map((choice) => ({ ...choice, label: t(choice.label) }))}
       value={range}
       onchange={(value) => {
         range = value;
@@ -170,7 +174,7 @@
         <svg
           class="block w-full touch-pan-y overflow-visible"
           role="img"
-          aria-label="Score history"
+          aria-label={t('Score history')}
           viewBox={'0 0 ' + width + ' ' + height}
           style:height={height + 'px'}
           onpointerdown={down}
@@ -204,11 +208,9 @@
       </div>
     </div>
     {#if start < last}
-      <input
+      <RangeInput
         class="sr-only focus:not-sr-only focus:w-full"
-        style:accent-color="var(--habit-color)"
-        type="range"
-        aria-label="Inspect score by date"
+        aria-label={t('Inspect score by date')}
         aria-valuetext={formatDate(day) + ', ' + percent(reading)}
         min={start}
         max={last}
@@ -222,7 +224,7 @@
       </span>
     </p>
   {:else}
-    <p class="mt-2 text-xs text-muted">No score yet.</p>
+    <p class="mt-2 text-xs text-muted">{t('No score yet.')}</p>
   {/if}
 </section>
 
@@ -232,7 +234,6 @@
   }
 
   @starting-style {
-
     .trace {
       opacity: 0;
     }

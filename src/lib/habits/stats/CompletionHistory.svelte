@@ -1,8 +1,16 @@
 <script lang="ts">
+  import { getSettings } from '$lib/settings';
   import ChartOptions from './ChartOptions.svelte';
   import StatBar from './StatBar.svelte';
   import { pan } from '../pan';
-  import { formatDate, monthStart, weekdayIndex } from './statistics';
+  import { dateKey, monthStart, weekdayIndex } from './statistics';
+
+  const settings = getSettings();
+  const { t } = settings;
+
+  function formatDate(day: number, options?: Intl.DateTimeFormatOptions) {
+    return settings.date(dateKey(day), options);
+  }
 
   let {
     completions,
@@ -12,7 +20,9 @@
 
   const intervals = ['Weekly', 'Monthly', 'Yearly'] as const;
   type Interval = (typeof intervals)[number];
-  const choices = intervals.map((value) => ({ value, label: value }));
+  const choices = $derived(
+    intervals.map((value) => ({ value, label: t(value) }))
+  );
   let interval = $state<Interval>('Weekly');
   let periodCount = $state(12);
   let inspected = $state<number>();
@@ -21,7 +31,11 @@
   function boundary(day: number, shift = 0) {
     switch (interval) {
       case 'Weekly':
-        return day - weekdayIndex(day) + shift * 7;
+        return (
+          day -
+          ((weekdayIndex(day) + 8 - settings.journal.firstDay) % 7) +
+          shift * 7
+        );
       case 'Monthly':
         return monthStart(day, shift);
       case 'Yearly': {
@@ -77,9 +91,9 @@
 
 <section class="min-w-0">
   <div class="flex flex-wrap items-center justify-between gap-x-3">
-    <h2>Completions</h2>
+    <h2>{t('Completions')}</h2>
     <ChartOptions
-      label="Group completions by"
+      label={t('Group completions by')}
       {choices}
       value={interval}
       onchange={changeInterval}
@@ -87,7 +101,7 @@
   </div>
 
   {#if first === undefined}
-    <p class="py-3 text-sm text-muted">No records yet.</p>
+    <p class="py-3 text-sm text-muted">{t('No records yet.')}</p>
   {:else}
     <div
       class="overflow-x-auto cursor-grab active:cursor-grabbing [scrollbar-width:none]"

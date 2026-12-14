@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { isTauri } from '@tauri-apps/api/core';
+  import { getSettings } from '$lib/settings';
   import { effectScaleForViewport, recordedDefaultScale } from './cellEffects';
   import { coastVelocity, releaseVelocity } from './pan';
   import { onMount, tick } from 'svelte';
   import { getJournal } from './journal';
-  import { prefersReducedMotion } from 'svelte/motion';
   import {
     createRecordCanvas,
     observeRecordPalette,
@@ -29,6 +30,9 @@
     type Habit,
     type HabitChange
   } from './model';
+
+  const settings = getSettings();
+  const { t } = settings;
 
   let {
     visible,
@@ -84,6 +88,7 @@
   const columnBuffer = 8;
   const overpullResistance = 0.55;
   const maxOverpull = 64;
+  const columnSettleDuration = 500;
 
   let dayCount = $state(historyPage);
   let columnStart = $state(0);
@@ -125,13 +130,23 @@
   let didDrag = false;
   let suppressClick = false;
   let dayWidth = $state(recordPitch);
+  const desktop = isTauri();
+  const dayLabelFontSize = desktop ? 12 : 10;
+  const dayLabelOffset = desktop ? 5 : 0;
   let habitWidth = $state(0);
   let visibleWidth = $state(0);
   let panFrame: number | undefined;
+  let scrollSettleTimer: number | undefined;
   let overpullOffset = $state(0);
 
   const days = $derived(
-    today ? recentDays(today, columnEnd - columnStart, columnStart) : []
+    today
+      ? recentDays(today, columnEnd - columnStart, columnStart).map((day) => ({
+          ...day,
+          label: settings.date(day.key, { dateStyle: 'full' }),
+          weekday: settings.date(day.key, { weekday: 'short' })
+        }))
+      : []
   );
   const displayed = $derived.by(() => {
     const drag = rowDrag;
@@ -209,28 +224,25 @@
       }));
 
     if (clipTop < bodyTop) {
-      const center = bodyTop / 2 - clipTop;
+      const center = bodyTop / 2 - clipTop + dayLabelOffset;
 
       for (const { day, x } of columns) {
-        const edgeExempt = day.key === today;
-        const color = edgeExempt ? palette.ink : palette.muted;
+        const color = day.key === today ? palette.ink : palette.muted;
 
         labels.push(
           {
             x,
-            y: center - 10,
+            y: center - (desktop ? 9 : 6),
             text: day.weekday,
             color,
-            edgeExempt,
-            font: '12px Hack, monospace'
+            font: `${dayLabelFontSize}px Hack, monospace`
           },
           {
             x,
-            y: center + 8,
+            y: center + 6,
             text: String(day.number),
             color,
-            edgeExempt,
-            font: 'bold 14px Hack, monospace'
+            font: `bold ${dayLabelFontSize}px Hack, monospace`
           }
         );
       }
@@ -264,8 +276,7 @@
               ? habitColors[habit.color]
               : palette.unknown,
           automatic: isAutomatic,
-          outlined: id === keyboardId,
-          edgeExempt: day.key === today
+          outlined: id === keyboardId
         });
       }
     }
@@ -277,7 +288,7 @@
       effectScale,
       marks,
       labels,
-      reduced: prefersReducedMotion.current
+      reduced: settings.reducedMotion
     });
   });
 
@@ -288,10 +299,11 @@
 
     dayWidth = header?.cells[2]?.getBoundingClientRect().width || recordPitch;
     habitWidth = header?.cells[0]?.getBoundingClientRect().width ?? 0;
-    visibleWidth = Math.max(
-      0,
-      viewport.getBoundingClientRect().width - habitWidth
-    );
+    const availableWidth = viewport.getBoundingClientRect().width - habitWidth;
+
+    // Fit whole columns so the same snap position aligns both canvas edges.
+    visibleWidth =
+      Math.max(0, Math.floor(availableWidth / dayWidth)) * dayWidth;
     const body = gridBody.getBoundingClientRect();
 
     rowBounds = Array.from(gridBody.rows, (row) => {
@@ -547,9 +559,7 @@
     if (!viewport) return;
 
     const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
-    const min = prefersReducedMotion.current
-      ? 0
-      : -maxOverpull / overpullResistance;
+    const min = settings.reducedMotion ? 0 : -maxOverpull / overpullResistance;
 
     panPosition = Math.max(min, Math.min(position, max));
     const scrollLeft = Math.max(0, panPosition);
@@ -560,12 +570,62 @@
 
   function stopPanMotion() {
     if (panFrame !== undefined) cancelAnimationFrame(panFrame);
+    window.clearTimeout(scrollSettleTimer);
     panFrame = undefined;
+    scrollSettleTimer = undefined;
+  }
+
+  function settleColumn() {
+    if (!viewport || !dayWidth) return;
+
+    const start = viewport.scrollLeft;
+    const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const column = Math.min(
+      Math.round(start / dayWidth),
+      Math.floor(max / dayWidth)
+    );
+    const target = column * dayWidth;
+
+    if (Math.abs(target - start) < 0.75) return;
+
+    if (settings.reducedMotion) {
+      setPanPosition(target);
+
+      return;
+    }
+
+    const startedAt = performance.now();
+
+    function frame(time: number) {
+      const progress = Math.min(1, (time - startedAt) / columnSettleDuration);
+      const eased = 1 - (1 - progress) ** 3;
+
+      setPanPosition(start + (target - start) * eased);
+      panFrame = progress < 1 ? requestAnimationFrame(frame) : undefined;
+    }
+
+    panFrame = requestAnimationFrame(frame);
+  }
+
+  function scheduleColumnSettle() {
+    if (dragStart || panFrame !== undefined) return;
+
+    window.clearTimeout(scrollSettleTimer);
+    scrollSettleTimer = window.setTimeout(() => {
+      scrollSettleTimer = undefined;
+      if (!dragStart) settleColumn();
+    }, 140);
   }
 
   function animatePan(velocity: number) {
     stopPanMotion();
-    if (!viewport || prefersReducedMotion.current) return;
+    if (!viewport) return;
+    if (settings.reducedMotion) {
+      overpullOffset = 0;
+      settleColumn();
+
+      return;
+    }
 
     if (overpullOffset) {
       const offset = overpullOffset;
@@ -582,8 +642,11 @@
       return;
     }
 
-    if (Math.abs(velocity) < 0.005 || (panPosition <= 0 && velocity < 0))
+    if (Math.abs(velocity) < 0.005 || (panPosition <= 0 && velocity < 0)) {
+      settleColumn();
+
       return;
+    }
     let previousTime = performance.now();
 
     function frame(time: number) {
@@ -600,6 +663,7 @@
         Math.abs(velocity) < 0.005
       ) {
         stopPanMotion();
+        settleColumn();
 
         return;
       }
@@ -642,7 +706,7 @@
           : 0;
       panSamples = [];
 
-      animatePan(velocity);
+      if (didDrag) animatePan(velocity);
     }
   }
 
@@ -692,7 +756,9 @@
       data-history-scroll
       bind:this={viewport}
       role="region"
-      aria-label="Daily habit records. Arrow keys move, Enter or Space changes status."
+      aria-label={t(
+        'Daily habit records. Arrow keys move, Enter or Space changes status.'
+      )}
       onfocus={() => {
         gridFocused = viewport?.matches(':focus-visible') ?? false;
         const first = Math.floor(left / dayWidth);
@@ -717,6 +783,7 @@
       tabindex="0"
       onpointerdown={(event) => {
         if (!event.isPrimary) return;
+        stopPanMotion();
         heldName = undefined;
         didDrag = false;
         suppressClick = false;
@@ -733,11 +800,13 @@
           event.stopPropagation();
         }
       }}
+      onwheel={stopPanMotion}
       onscroll={(event) => {
         onScroll();
         left = event.currentTarget.scrollLeft;
         input.cancel();
         updateColumns(left);
+        scheduleColumnSettle();
       }}
     >
       <table
@@ -757,7 +826,7 @@
         <thead>
           <tr>
             <th scope="col" class="habit-column" aria-colindex="1">
-              <span class="sr-only">Habit</span>
+              <span class="sr-only">{t('Habit')}</span>
             </th>
             <td aria-hidden="true"></td>
             {#each days as day, index (day.key)}
@@ -765,7 +834,8 @@
                 scope="col"
                 aria-colindex={columnStart + index + 2}
                 class="day-column"
-                aria-label={day.label + (day.key === today ? ' (today)' : '')}
+                aria-label={day.label +
+                  (day.key === today ? t(' (today)') : '')}
               ></th>
             {/each}
             <td aria-hidden="true"></td>
@@ -842,6 +912,7 @@
       class="record-layer"
       bind:this={layer}
       style:left={habitWidth + 'px'}
+      style:width={visibleWidth + 'px'}
       style:top={clipTop + 'px'}
       style:height={canvasHeight + 'px'}
     >
@@ -854,9 +925,9 @@
     </div>
     {#if gridFocused && keyboardHabit && keyboardDate}
       <span class="sr-only" aria-live="polite">
-        {keyboardHabit.name}, {keyboardDate.label}: {statuses[
-          recordStatus(keyboardHabit, keyboardDate.key)
-        ]}
+        {keyboardHabit.name}, {keyboardDate.label}: {t(
+          statuses[recordStatus(keyboardHabit, keyboardDate.key)]
+        )}
       </span>
     {/if}
   </div>
@@ -871,7 +942,6 @@
 
   .record-layer {
     position: absolute;
-    right: 0;
     overflow: hidden;
     pointer-events: none;
   }

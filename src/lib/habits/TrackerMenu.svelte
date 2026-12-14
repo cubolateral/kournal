@@ -5,6 +5,8 @@
 </script>
 
 <script lang="ts">
+  import DotCheckbox from '$lib/controls/DotCheckbox.svelte';
+  import { getSettings } from '$lib/settings';
   import Archive from '@lucide/svelte/icons/archive';
   import ArchiveRestore from '@lucide/svelte/icons/archive-arrow-up';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
@@ -12,6 +14,8 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import Trash2 from '@lucide/svelte/icons/trash';
   import { tick } from 'svelte';
+
+  const { t } = getSettings();
 
   let {
     menu = $bindable(),
@@ -110,13 +114,16 @@
 >
   {#if menu?.type === 'filters'}
     <label class="menu-option">
-      <input type="checkbox" bind:checked={showArchived} /> Show archived
+      <DotCheckbox bind:checked={showArchived} />
+      {t('Show archived')}
     </label>
     <label class="menu-option">
-      <input type="checkbox" bind:checked={hideDone} /> Hide habits done today
+      <DotCheckbox bind:checked={hideDone} />
+      {t('Hide habits done today')}
     </label>
     <label class="menu-option">
-      <input type="checkbox" bind:checked={sortByName} /> Sort by name
+      <DotCheckbox bind:checked={sortByName} />
+      {t('Sort by name')}
     </label>
   {:else if menu?.type === 'row'}
     {@const habit = menu.habit}
@@ -128,7 +135,8 @@
         onEdit(habit);
       }}
     >
-      <Pencil size={15} /> Edit
+      <Pencil size={15} />
+      {t('Edit')}
     </button>
     <button
       type="button"
@@ -143,9 +151,9 @@
       }}
     >
       {#if habit.archived}
-        <ArchiveRestore size={15} /> Restore
+        <ArchiveRestore size={15} /> {t('Restore')}
       {:else}
-        <Archive size={15} /> Archive
+        <Archive size={15} /> {t('Archive')}
       {/if}
     </button>
     {#if !sortByName}
@@ -155,7 +163,8 @@
         disabled={!canMove(habit, -1)}
         onclick={() => onMove(habit, -1)}
       >
-        <ArrowUp size={15} /> Move up
+        <ArrowUp size={15} />
+        {t('Move up')}
       </button>
       <button
         type="button"
@@ -163,7 +172,8 @@
         disabled={!canMove(habit, 1)}
         onclick={() => onMove(habit, 1)}
       >
-        <ArrowDown size={15} /> Move down
+        <ArrowDown size={15} />
+        {t('Move down')}
       </button>
     {/if}
     <button
@@ -171,7 +181,8 @@
       class="menu-option text-missed"
       onclick={() => onDelete(habit)}
     >
-      <Trash2 size={15} /> Delete
+      <Trash2 size={15} />
+      {t('Delete')}
     </button>
   {/if}
 </div>

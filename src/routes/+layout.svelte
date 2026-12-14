@@ -1,7 +1,4 @@
 <script lang="ts">
-  import LogOut from '@lucide/svelte/icons/log-out';
-  import Moon from '@lucide/svelte/icons/moon';
-  import Sun from '@lucide/svelte/icons/sun';
   import { isTauri } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
@@ -9,26 +6,69 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { setJournal } from '$lib/habits/journal';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { setSettings } from '$lib/settings';
+  import {
+    deviceDefaults,
+    journalDefaults,
+    readLocal,
+    writeLocal,
+    displayDate,
+    type JournalPreferences
+  } from '$lib/preferences';
+  import { translate } from '$lib/translations';
   import '../app.css';
-
-  let { children } = $props();
-
   import {
     applyHabitChange,
-    dayKey,
+    journalDay,
     sampleHabits,
     type Habit,
     type HabitChange
   } from '$lib/habits/model';
+
+  let { children } = $props();
 
   const visualMode = import.meta.env.DEV && import.meta.env.MODE === 'ui';
   const desktop = isTauri();
   let client: typeof import('$lib/firebase') | undefined = $state();
   let account = $state.raw<User | null>(null);
   let habits = $state.raw<Habit[]>([]);
-  let habitTitle = $state('Habits');
-  let today = $state('');
-  let theme = $state<'dark' | 'light'>('dark');
+  let habitTitle = $state('');
+  let now = $state<Date>();
+  let device = $state(deviceDefaults);
+  let journalPreferences = $state(journalDefaults);
+  let loadingPreferences = $state(false);
+  let systemLanguage = $state<'pt-BR' | 'en'>('en');
+  const locale = $derived(
+    device.language === 'system' ? systemLanguage : device.language
+  );
+  const systemDark = new MediaQuery('prefers-color-scheme: dark');
+  const systemReduced = new MediaQuery('prefers-reduced-motion: reduce');
+  const reducedMotion = $derived(
+    device.motion === 'system'
+      ? systemReduced.current
+      : device.motion === 'reduce'
+  );
+  const today = $derived(
+    now ? journalDay(now, journalPreferences.startOfDay) : ''
+  );
+
+  $effect(() => {
+    const root = document.documentElement;
+
+    root.lang = locale;
+    root.dataset.theme =
+      device.appearance === 'system'
+        ? systemDark.current
+          ? 'dark'
+          : 'light'
+        : device.appearance;
+    root.dataset.motion = reducedMotion ? 'reduce' : 'full';
+  });
+
+  function t(message: string, values?: Record<string, string | number>) {
+    return translate(locale, message, values);
+  }
   let loading = $state(!visualMode);
   let loadingHabits = $state(false);
   let googleConfigured = $state(false);
@@ -36,6 +76,7 @@
   let error = $state('');
   const showNavigation = $derived(visualMode || Boolean(account));
   const onCalendar = $derived(page.route.id === '/calendar');
+  const onSettings = $derived(page.route.id === '/settings');
   const onLife = $derived(page.route.id === '/life');
   const onTimeline = $derived(onCalendar || onLife);
 
@@ -45,9 +86,7 @@
     !onTimeline && (page.route.id === '/' || page.route.id === '/habits')
   );
   const homeHref = $derived(
-    onTimeline &&
-      openHabitId &&
-      habits.some((habit) => habit.id === openHabitId)
+    !onHome && openHabitId && habits.some((habit) => habit.id === openHabitId)
       ? resolve('/habits') + '/?' + new URLSearchParams({ id: openHabitId })
       : resolve('/')
   );
@@ -96,22 +135,21 @@
     // Desktop navigation uses the app controls, even if the WebView handles Back itself.
     if (desktop) document.body.dataset.sveltekitReplacestate = 'true';
 
-    today = dayKey(new Date());
-    if (visualMode) {
-      habits = sampleHabits(today);
-    } else {
-      try {
-        if (localStorage.getItem('kournal-theme') === 'light')
-          setTheme('light');
-      } catch {
-        // The switch still works when browser storage is unavailable.
-      }
-    }
-
-    const timer = window.setInterval(
-      () => (today = dayKey(new Date())),
-      30_000
+    now = new Date();
+    systemLanguage = navigator.language.toLowerCase().startsWith('pt')
+      ? 'pt-BR'
+      : 'en';
+    const saved = readLocal<Partial<typeof deviceDefaults>>(
+      'kournal-device',
+      {}
     );
+    const legacyAppearance = localStorageTheme();
+
+    device = { ...deviceDefaults, appearance: legacyAppearance, ...saved };
+    if (visualMode)
+      habits = sampleHabits(journalDay(now, journalDefaults.startOfDay));
+
+    const timer = window.setInterval(() => (now = new Date()), 1000);
 
     let active = true;
     let unsubscribeAuth: (() => void) | undefined;
@@ -137,7 +175,9 @@
               scrollPositions.clear();
               openHabitId = null;
               habits = [];
-              habitTitle = 'Habits';
+              habitTitle = '';
+              journalPreferences = journalDefaults;
+              loadingPreferences = Boolean(user);
               error = '';
               account = user;
               loading = false;
@@ -169,7 +209,7 @@
 
     let active = true;
     let unsubscribeHabits: (() => void) | undefined;
-    let unsubscribeTitle: (() => void) | undefined;
+    let unsubscribePreferences: (() => void) | undefined;
     const fail = () => {
       if (!active || account?.uid !== uid) return;
 
@@ -178,7 +218,7 @@
     };
 
     import('$lib/habits/firestore')
-      .then(({ watchHabits, watchHabitTitle }) => {
+      .then(({ watchHabits, watchPreferences }) => {
         if (!active || account?.uid !== uid) return;
 
         unsubscribeHabits = watchHabits(
@@ -191,14 +231,21 @@
           },
           fail
         );
-        unsubscribeTitle = watchHabitTitle(
+        unsubscribePreferences = watchPreferences(
           uid,
-          (value) => {
+          ({ habitTitle: title, ...preferences }) => {
             if (!active || account?.uid !== uid) return;
 
-            habitTitle = value;
+            habitTitle = title;
+            journalPreferences = preferences;
+            loadingPreferences = false;
           },
-          fail
+          () => {
+            if (!active || account?.uid !== uid) return;
+
+            error =
+              'Could not load your settings. Reopen Kournal to try again.';
+          }
         );
       })
       .catch(fail);
@@ -206,21 +253,89 @@
     return () => {
       active = false;
       unsubscribeHabits?.();
-      unsubscribeTitle?.();
+      unsubscribePreferences?.();
     };
   });
 
-  function setTheme(value: 'dark' | 'light') {
-    theme = value;
-    document.documentElement.dataset.theme = value;
-    if (visualMode) return;
-
+  function localStorageTheme() {
     try {
-      localStorage.setItem('kournal-theme', value);
+      return localStorage.getItem('kournal-theme') === 'light'
+        ? 'light'
+        : 'dark';
     } catch {
-      // The theme still applies to the current page.
+      return 'dark';
     }
   }
+
+  function changeDevice(patch: Partial<typeof deviceDefaults>) {
+    device = { ...device, ...patch };
+    writeLocal('kournal-device', device);
+    if (patch.rememberFilters === false) writeLocal(filterStorageKey(), null);
+  }
+
+  async function changeJournal(patch: Partial<JournalPreferences>) {
+    if (visualMode) {
+      journalPreferences = { ...journalPreferences, ...patch };
+
+      return;
+    }
+
+    const uid = account?.uid;
+
+    if (!uid || loadingPreferences) return;
+
+    error = '';
+    try {
+      const { writePreferences } = await import('$lib/habits/firestore');
+
+      if (account?.uid === uid) await writePreferences(uid, patch);
+    } catch {
+      if (account?.uid === uid)
+        error = 'Could not save your settings. Try again.';
+    }
+  }
+
+  function filterStorageKey() {
+    return 'kournal-filters-' + (account?.uid ?? 'preview');
+  }
+
+  setSettings({
+    get device() {
+      return device;
+    },
+    get journal() {
+      return journalPreferences;
+    },
+    get locale() {
+      return locale;
+    },
+    get reducedMotion() {
+      return reducedMotion;
+    },
+    get account() {
+      return account;
+    },
+    get authPending() {
+      return authPending;
+    },
+    get canEditJournal() {
+      return visualMode || Boolean(account && !loadingPreferences);
+    },
+    get canExport() {
+      return (
+        visualMode || Boolean(account && !loadingHabits && !loadingPreferences)
+      );
+    },
+    get filterStorageKey() {
+      return filterStorageKey();
+    },
+    changeDevice,
+    changeJournal,
+    signOut: changeSession,
+    t,
+    date: (key, options) =>
+      displayDate(key, locale, journalPreferences.dateFormat, options)
+  });
 
   async function changeSession() {
     if (!client?.auth || authPending) return;
@@ -308,7 +423,7 @@
       return today;
     },
     get title() {
-      return habitTitle;
+      return habitTitle || t('Habits');
     },
     historyScroll: (habitId = '') => scrollPositions.get(habitId)?.left ?? 0,
     changeHabit,
@@ -375,36 +490,7 @@
 
     <div class="flex items-center gap-2">
       {#if visualMode}
-        <span class="mr-1 text-xs text-muted">Offline preview</span>
-      {/if}
-      <button
-        type="button"
-        class="icon-button"
-        aria-label={theme === 'dark'
-          ? 'Switch to light theme'
-          : 'Switch to dark theme'}
-        title={theme === 'dark'
-          ? 'Switch to light theme'
-          : 'Switch to dark theme'}
-        onclick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-      >
-        {#if theme === 'dark'}
-          <Sun size={18} />
-        {:else}
-          <Moon size={18} />
-        {/if}
-      </button>
-      {#if account}
-        <button
-          type="button"
-          class="icon-button"
-          aria-label="Sign out"
-          title="Sign out"
-          onclick={changeSession}
-          disabled={authPending}
-        >
-          <LogOut size={17} />
-        </button>
+        <span class="mr-1 text-xs text-muted">{t('Offline preview')}</span>
       {/if}
     </div>
   </div>
@@ -417,23 +503,23 @@
 >
   {#if error}
     <p
-      class="mb-4 rounded-lg border border-line bg-panel px-4 py-3 text-sm text-missed"
+      class="mb-4 rounded-(--ui-radius) border border-line bg-panel px-4 py-3 text-sm text-missed"
       role="alert"
     >
-      {error}
+      {t(error)}
     </p>
   {/if}
 
-  {#if loading || loadingHabits}
+  {#if loading || (!onSettings && (loadingHabits || (loadingPreferences && !error)))}
     {#if !error}
-      <p class="text-sm text-muted" role="status">Loading habits…</p>
+      <p class="text-sm text-muted" role="status">{t('Loading habits…')}</p>
     {/if}
   {:else if visualMode || account}
     {#key account?.uid}
       {@render children()}
     {/key}
   {:else}
-    <h1 class="text-3xl font-bold tracking-tight">Habits</h1>
+    <h1 class="text-3xl font-bold tracking-tight">{t('Habits')}</h1>
     {#if client?.auth && googleConfigured}
       <button
         type="button"
@@ -441,13 +527,15 @@
         onclick={changeSession}
         disabled={authPending}
       >
-        {authPending ? 'Signing in…' : 'Continue with Google'}
+        {t(authPending ? 'Signing in…' : 'Continue with Google')}
       </button>
     {:else if !error}
       <p class="mt-4 text-sm text-muted">
-        {client?.auth
-          ? 'Configure Google desktop sign-in to sync your habits.'
-          : 'Configure Firebase to sign in and sync your habits.'}
+        {t(
+          client?.auth
+            ? 'Configure Google desktop sign-in to sync your habits.'
+            : 'Configure Firebase to sign in and sync your habits.'
+        )}
       </p>
     {/if}
   {/if}
@@ -456,41 +544,60 @@
 {#if showNavigation}
   <nav
     class="bottom-navigation fixed inset-x-0 bottom-0 z-10 flex justify-center bg-page pb-[env(safe-area-inset-bottom)]"
-    aria-label="Main navigation"
+    aria-label={t('Main navigation')}
   >
     <a
-      class="inline-flex h-14 flex-1 items-center justify-center px-3 text-sm hover:text-ink"
+      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
       class:text-ink={onHome}
       class:text-muted={!onHome}
       href={homeHref}
       aria-current={onHome ? 'page' : undefined}
     >
-      <span>Home</span>
+      <span>{t('Journal')}</span>
     </a>
     <a
-      class="inline-flex h-14 flex-1 items-center justify-center px-3 text-sm hover:text-ink"
+      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
       class:text-ink={onCalendar}
       class:text-muted={!onCalendar}
       href={resolve('/calendar') + '/'}
       aria-current={onCalendar ? 'page' : undefined}
     >
-      <span>Year</span>
+      <span>{t('Year')}</span>
     </a>
     <a
-      class="inline-flex h-14 flex-1 items-center justify-center px-3 text-sm hover:text-ink"
+      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
       class:text-ink={onLife}
       class:text-muted={!onLife}
       href={resolve('/life') + '/'}
       aria-current={onLife ? 'page' : undefined}
     >
-      <span>Life</span>
+      <span>{t('Life')}</span>
+    </a>
+    <a
+      class="inline-flex h-14 flex-1 items-center justify-center px-2 text-sm hover:text-ink"
+      class:text-ink={onSettings}
+      class:text-muted={!onSettings}
+      href={resolve('/settings') + '/'}
+      aria-current={onSettings ? 'page' : undefined}
+    >
+      <span>{t('Settings')}</span>
     </a>
   </nav>
 {/if}
 
 <style>
+  .bottom-navigation::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 100%;
+    block-size: 1.125rem;
+    background: linear-gradient(to top, var(--page), transparent);
+    pointer-events: none;
+  }
+
   .bottom-navigation a {
-    transition: color 240ms ease;
+    transition: color var(--motion-feedback);
   }
 
   .with-navigation {
@@ -502,11 +609,5 @@
   .timeline-frame {
     display: flex;
     flex-direction: column;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .bottom-navigation a {
-      transition: none;
-    }
   }
 </style>

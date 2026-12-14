@@ -10,16 +10,6 @@ export function dateKey(day: number) {
   return new Date(day * dayMs).toISOString().slice(0, 10);
 }
 
-export function formatDate(
-  day: number,
-  options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }
-) {
-  return new Date(day * dayMs).toLocaleDateString('en', {
-    ...options,
-    timeZone: 'UTC'
-  });
-}
-
 export function weekdayIndex(day: number) {
   return (((day + 3) % 7) + 7) % 7;
 }

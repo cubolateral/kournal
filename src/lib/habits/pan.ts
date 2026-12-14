@@ -37,7 +37,7 @@ export function pan(node: HTMLElement, options: PanOptions = {}) {
   function coast(velocity: number) {
     if (
       Math.abs(velocity) < 0.005 ||
-      matchMedia('(prefers-reduced-motion: reduce)').matches
+      node.ownerDocument.documentElement.dataset.motion === 'reduce'
     )
       return;
     let previous = performance.now(),

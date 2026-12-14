@@ -2,5 +2,10 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
   "windows": ["main"],
-  "permissions": ["allow-google-sign-in", "allow-google-sign-in-configured"]
+  "permissions": [
+    "allow-google-sign-in",
+    "allow-google-sign-in-configured",
+    "allow-export-journal",
+    "allow-open-about"
+  ]
 }

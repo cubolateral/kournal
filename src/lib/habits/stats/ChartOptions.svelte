@@ -1,4 +1,6 @@
 <script lang="ts" generics="T extends string | number">
+  import RadioOption from '$lib/controls/RadioOption.svelte';
+
   let {
     label,
     choices,
@@ -16,18 +18,19 @@
 <fieldset class="flex flex-wrap items-center gap-x-2">
   <legend class="sr-only">{label}</legend>
   {#each choices as choice (choice.value)}
-    <label
+    <RadioOption
       class="relative inline-grid min-h-11 min-w-8 cursor-pointer place-items-center text-xs text-muted hover:text-ink"
+      name={group}
+      checked={value === choice.value}
+      onchange={() => onchange(choice.value)}
     >
-      <input
-        class="peer sr-only"
-        type="radio"
-        name={group}
-        checked={value === choice.value}
-        onchange={() => onchange(choice.value)}
-      />
-      <span class="option peer-focus-visible:outline">{choice.label}</span>
-    </label>
+      <span
+        class="option peer-focus-visible:outline"
+        class:active={value === choice.value}
+      >
+        {choice.label}
+      </span>
+    </RadioOption>
   {/each}
 </fieldset>
 
@@ -37,7 +40,7 @@
     transition: color var(--motion-feedback);
   }
 
-  input:checked + .option {
+  .option.active {
     color: var(--ink);
   }
 </style>

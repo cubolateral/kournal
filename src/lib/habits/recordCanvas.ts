@@ -46,6 +46,7 @@ type Scene = {
   labels: RecordLabel[];
   reduced: boolean;
   edgeLeft?: number;
+  edgeRight?: number;
   drawOverlay?: (context: CanvasRenderingContext2D) => void;
 };
 
@@ -80,12 +81,12 @@ export function createRecordCanvas() {
 
   function drawLabels(
     context: CanvasRenderingContext2D,
-    { labels, edgeLeft = 0, width }: Scene
+    { labels, edgeLeft = 0, edgeRight, width }: Scene
   ) {
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     for (const { x, y, text, color, font, edgeExempt } of labels) {
-      const distance = Math.min(x - edgeLeft, width - x);
+      const distance = Math.min(x - edgeLeft, (edgeRight ?? width) - x);
 
       if (!edgeExempt && distance <= 0) continue;
 
@@ -137,6 +138,7 @@ export function createRecordCanvas() {
       effectScale,
       edgeLeft = 0
     } = scene;
+    const edgeRight = scene.edgeRight ?? width;
     if (width <= 0 || height <= 0) return;
 
     const context = canvas.getContext('2d');
@@ -193,7 +195,7 @@ export function createRecordCanvas() {
       );
     for (const mark of marks) {
       const { id, status, x, y, color, outlined, automatic, edgeExempt } = mark;
-      const edgeDistance = Math.min(x - edgeLeft, width - x);
+      const edgeDistance = Math.min(x - edgeLeft, edgeRight - x);
 
       if (edgeDistance <= 0 && !edgeExempt) continue;
 
