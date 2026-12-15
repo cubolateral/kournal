@@ -254,6 +254,10 @@ dialog {
   @apply m-auto w-full max-w-[min(28rem,calc(100%-2rem))];
 }
 
+:root[data-theme='light'] dialog.habit-editor-dialog {
+  background: var(--page);
+}
+
 dialog::backdrop {
   background: rgb(0 0 0 / 56%);
 }

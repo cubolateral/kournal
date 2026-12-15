@@ -102,6 +102,7 @@
 </script>
 
 <dialog
+  class="habit-editor-dialog"
   bind:this={dialog}
   aria-labelledby="habit-form-title"
   onclose={onClose}
