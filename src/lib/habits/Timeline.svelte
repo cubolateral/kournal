@@ -235,6 +235,14 @@
   const selectedDate = $derived(
     selectedDay === undefined ? undefined : dateAt(selectedDay)
   );
+  const selectedMonthStart = $derived(
+    selectedDate === undefined ? undefined : monthStart(selectedDate)
+  );
+  const selectedDayNumber = $derived(
+    selectedDate === undefined
+      ? undefined
+      : Number(dateKey(selectedDate).slice(-2))
+  );
   const orderedHabits = $derived(
     [...journal.habits].sort(
       (a, b) =>
@@ -1175,13 +1183,18 @@
               {#snippet axisLabels(months: boolean)}
                 {#if months}
                   {#each yearMonths as month (month)}
-                    <span title={formatDate(month, { month: 'long' })}>
+                    <span
+                      class:axis-selected={selectedMonthStart === month}
+                      title={formatDate(month, { month: 'long' })}
+                    >
                       {formatDate(month, { month: 'narrow' })}
                     </span>
                   {/each}
                 {:else}
                   {#each { length: daysInGrid } as _, index (index)}
-                    <span>{index + 1}</span>
+                    <span class:axis-selected={selectedDayNumber === index + 1}>
+                      {index + 1}
+                    </span>
                   {/each}
                 {/if}
               {/snippet}
@@ -1438,6 +1451,16 @@
     color: var(--muted);
     font-size: min(0.75rem, calc(var(--cell) * 0.8));
     line-height: 1;
+  }
+
+  .column-labels span,
+  .row-labels span {
+    transition: color var(--motion-feedback);
+  }
+
+  .axis-selected {
+    color: var(--ink);
+    font-weight: bold;
   }
 
   .column-labels {
