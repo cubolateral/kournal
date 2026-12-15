@@ -54,12 +54,7 @@
     device.language === 'system' ? systemLanguage : device.language
   );
   const systemDark = new MediaQuery('prefers-color-scheme: dark');
-  const systemReduced = new MediaQuery('prefers-reduced-motion: reduce');
-  const reducedMotion = $derived(
-    device.motion === 'system'
-      ? systemReduced.current
-      : device.motion === 'reduce'
-  );
+  const reducedMotion = $derived(device.reduceMotion);
   const today = $derived(
     now ? journalDay(now, journalPreferences.startOfDay) : ''
   );
@@ -207,21 +202,25 @@
     systemLanguage = navigator.language.toLowerCase().startsWith('pt')
       ? 'pt-BR'
       : 'en';
-    const saved = readLocal<Partial<typeof deviceDefaults>>(
-      'kournal-device',
-      {}
-    );
+    const saved = readLocal<
+      Partial<typeof deviceDefaults> & { motion?: 'system' | 'reduce' | 'full' }
+    >('kournal-device', {});
     const appearance = saved.appearance;
+    const { motion, ...savedPreferences } = saved;
 
     device = {
       ...deviceDefaults,
-      ...saved,
+      ...savedPreferences,
       appearance:
         appearance === 'system' ||
         appearance === 'dark' ||
         appearance === 'light'
           ? appearance
-          : localStorageTheme()
+          : localStorageTheme(),
+      reduceMotion:
+        typeof saved.reduceMotion === 'boolean'
+          ? saved.reduceMotion
+          : motion === 'reduce'
     };
     if (visualMode)
       habits = sampleHabits(journalDay(now, journalDefaults.startOfDay));

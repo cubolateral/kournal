@@ -190,19 +190,16 @@
             onchange={(firstDay) => settings.changeJournal({ firstDay })}
           />
         </div>
-        <div class="field">
+        <label class="checkbox-row">
           <span>{t('Reduce motion')}</span>
-          <LineSelect
-            label={t('Reduce motion')}
-            value={settings.device.motion}
-            options={[
-              { value: 'system', label: t('System') },
-              { value: 'reduce', label: t('On') },
-              { value: 'full', label: t('Off') }
-            ]}
-            onchange={(motion) => settings.changeDevice({ motion })}
+          <DotCheckbox
+            checked={settings.device.reduceMotion}
+            onchange={(event) =>
+              settings.changeDevice({
+                reduceMotion: event.currentTarget.checked
+              })}
           />
-        </div>
+        </label>
       </section>
 
       <section aria-labelledby="journal">
@@ -290,8 +287,8 @@
           onclick={exportJournal}
           disabled={!settings.canExport || exporting}
         >
-          {t('Export journal')}
           <Download size={16} aria-hidden="true" />
+          {t('Export journal')}
         </button>
         {#if exportError}
           <p class="text-missed" role="alert">
@@ -341,8 +338,8 @@
             rel="noopener noreferrer"
             onclick={(event) => openAbout(event, path)}
           >
-            {t(label)}
             <ArrowUpRight size={16} aria-hidden="true" />
+            {t(label)}
           </a>
         {/each}
         {#if feedback}<p role="alert" class="text-missed">{t(feedback)}</p>{/if}
@@ -392,7 +389,7 @@
   }
 
   .row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .checkbox-row {

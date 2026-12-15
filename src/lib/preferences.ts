@@ -1,7 +1,7 @@
 export const deviceDefaults = {
   language: 'system' as 'system' | 'en' | 'pt-BR',
   appearance: 'dark' as 'system' | 'light' | 'dark',
-  motion: 'system' as 'system' | 'reduce' | 'full',
+  reduceMotion: false,
   rememberFilters: false
 };
 
