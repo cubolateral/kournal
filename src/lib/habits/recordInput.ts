@@ -118,7 +118,7 @@ export function createRecordEdits(
       if (!saved && pending.get(id) === change) pending.delete(id);
     },
     observe(findHabit: (id: string) => Habit | undefined) {
-      // Firestore reflects local writes before the server acknowledges them.
+      // Animate once the saved status reaches the grid.
       for (const [id, change] of pending) {
         const habit = findHabit(change.habitId);
 

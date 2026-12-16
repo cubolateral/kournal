@@ -1,6 +1,10 @@
 <script lang="ts">
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
   import Download from '@lucide/svelte/icons/download';
+  import Upload from '@lucide/svelte/icons/upload';
+  import { confirm, open, save } from '@tauri-apps/plugin-dialog';
+  import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+  import { decodeJournal } from '$lib/habits/backup';
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { asset } from '$app/paths';
   import { MediaQuery } from 'svelte/reactivity';
@@ -28,9 +32,11 @@
     { path: '/issues/new', label: 'Report an issue' }
   ];
   let feedback = $state('');
-  let exportMessage = $state('');
-  let exportError = $state(false);
-  let exporting = $state(false);
+  let dataMessage = $state('');
+  let dataError = $state(false);
+  let transferring = $state(false);
+  let fileInput: HTMLInputElement;
+  const jsonFilters = [{ name: 'JSON', extensions: ['json'] }];
   const calendarToday = $derived.by(() => {
     // The birth date uses the calendar day, even before the journal rolls over.
     const now = new Date();
@@ -77,38 +83,91 @@
   }
 
   async function exportJournal() {
-    const backup = {
-      version: 1,
-      title: journal.title,
-      habits: journal.habits,
-      preferences: settings.journal
-    };
-    const contents = JSON.stringify(backup, null, 2) + '\n';
+    const filename = 'kournal-' + journal.today + '.json';
 
-    if (isTauri()) {
-      exportMessage = '';
-      exportError = false;
-      exporting = true;
-      try {
-        exportMessage = await invoke<string>('export_journal', { contents });
-      } catch {
-        exportError = true;
-      } finally {
-        exporting = false;
+    dataMessage = '';
+    dataError = false;
+    transferring = true;
+    try {
+      if (isTauri()) {
+        const path = await save({
+          defaultPath: filename,
+          filters: jsonFilters
+        });
+
+        if (!path) return;
+
+        await writeTextFile(path, await settings.exportJournal());
+        dataMessage = t('Journal exported.');
+        return;
       }
+
+      const contents = await settings.exportJournal();
+      const file = new Blob([contents], { type: 'application/json' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      dataError = true;
+      dataMessage = t('Could not export your journal.');
+    } finally {
+      transferring = false;
+    }
+  }
+
+  async function importJournal(file?: File) {
+    if (!isTauri() && !file) {
+      fileInput.click();
       return;
     }
 
-    const file = new Blob([contents], { type: 'application/json' });
-    const url = URL.createObjectURL(file);
-    const link = document.createElement('a');
+    dataMessage = '';
+    dataError = false;
+    transferring = true;
+    try {
+      let contents: string;
 
-    link.href = url;
-    link.download = 'kournal-' + journal.today + '.json';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (file) {
+        contents = await file.text();
+      } else {
+        const path = await open({ filters: jsonFilters });
+
+        if (!path) return;
+
+        contents = await readTextFile(path);
+      }
+
+      let backup: ReturnType<typeof decodeJournal>;
+
+      try {
+        backup = decodeJournal(contents);
+      } catch {
+        dataError = true;
+        dataMessage = t('Choose a valid Kournal JSON file.');
+        return;
+      }
+
+      const message = t('Import this file and replace the current journal?');
+      const accepted = isTauri()
+        ? await confirm(message, { title: t('Import journal') })
+        : window.confirm(message);
+
+      if (!accepted) return;
+      if (!(await settings.importJournal(backup))) throw new Error();
+
+      dataMessage = t('Journal imported.');
+    } catch {
+      dataError = true;
+      dataMessage = t('Could not import your journal.');
+    } finally {
+      transferring = false;
+    }
   }
 
   async function openAbout(event: MouseEvent, path: string) {
@@ -285,35 +344,43 @@
         <button
           class="row"
           onclick={exportJournal}
-          disabled={!settings.canExport || exporting}
+          disabled={!settings.canExport || transferring}
         >
           <Download size={16} aria-hidden="true" />
           {t('Export journal')}
         </button>
-        {#if exportError}
-          <p class="text-missed" role="alert">
-            {t('Could not export your journal.')}
-          </p>
-        {:else if exportMessage}
-          <p class="email text-muted" role="status">
-            {t('Saved to {path}', { path: exportMessage })}
+        <button
+          class="row"
+          onclick={() => importJournal()}
+          disabled={transferring}
+        >
+          <Upload size={16} aria-hidden="true" />
+          {t('Import journal')}
+        </button>
+        <input
+          type="file"
+          accept=".json"
+          hidden
+          bind:this={fileInput}
+          onchange={(event) => {
+            const input = event.currentTarget;
+            const file = input.files?.[0];
+
+            input.value = '';
+            if (file) void importJournal(file);
+          }}
+        />
+        {#if dataMessage}
+          <p
+            class="email"
+            class:text-missed={dataError}
+            class:text-muted={!dataError}
+            role={dataError ? 'alert' : 'status'}
+          >
+            {dataMessage}
           </p>
         {/if}
       </section>
-
-      {#if settings.account}
-        <section aria-labelledby="account">
-          <h2 id="account">{t('Account')}</h2>
-          <p class="email text-muted">{settings.account.email}</p>
-          <button
-            class="row"
-            onclick={settings.signOut}
-            disabled={settings.authPending}
-          >
-            {t(settings.authPending ? 'Signing out…' : 'Sign out')}
-          </button>
-        </section>
-      {/if}
 
       <section aria-labelledby="about">
         <h2 id="about">{t('About')}</h2>

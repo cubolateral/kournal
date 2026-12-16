@@ -1,6 +1,0 @@
-{
-  "indexes": [],
-  "fieldOverrides": [
-    { "collectionGroup": "habits", "fieldPath": "records", "indexes": [] }
-  ]
-}

@@ -9,7 +9,7 @@
     "dev:ui:tauri": "tauri dev --config src-tauri/tauri.ui.conf.json",
     "tauri": "tauri",
     "build": "vite build",
-    "format": "prettier --write \"src/**/*\" \"tests/**/*\" \"firebase/*.json\" \"src-tauri/{tauri*.conf.json,capabilities/*.json}\" \"*.{js,json,md,ts}\" \".prettierrc.json\"",
+    "format": "prettier --write \"src/**/*\" \"tests/**/*\" \"src-tauri/{tauri*.conf.json,capabilities/*.json}\" \"*.{js,json,md,ts}\" \".prettierrc.json\"",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
@@ -17,7 +17,8 @@
   "dependencies": {
     "@lucide/svelte": "^1.89.0",
     "@tauri-apps/api": "^2.13.0",
-    "firebase": "^12.0.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "hack-font": "^3.3.0"
   },
   "devDependencies": {

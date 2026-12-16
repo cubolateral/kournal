@@ -4,16 +4,14 @@ Kournal is a personal Bullet Journal for phones and computers. The code is publi
 
 ## Architecture
 
-- Use SvelteKit with Svelte 5, TypeScript, and Tailwind CSS. Share the static frontend between Tauri desktop builds and Firebase Hosting.
-- Keep native code in `src-tauri/`. Use the system browser for Google sign-in on desktop and keep journal access in the Firebase client.
-- Use Firebase Authentication with Google sign-in and Cloud Firestore to sync journal data across devices. Use the Firebase client SDK directly so the app can run without a separate backend.
-- Keep deployment and normal personal use within the Firebase Spark plan. Avoid services or features that require billing.
+- Use SvelteKit with Svelte 5, TypeScript, and Tailwind CSS. Bundle the static frontend with Tauri for Windows, Linux, and Android.
+- Keep native code in `src-tauri/`. Use the operating system’s app data and config directories for journal data and device preferences.
+- Keep the native app usable offline. Use versioned JSON for journal backups and preserve compatibility with existing exports.
 - Keep the file structure shallow. Keep code close to the route or feature that uses it and extract shared code when there is actual reuse.
 
 ## Stable contracts
 
-- Each journal belongs to the authenticated Firebase user. Firestore Security Rules must enforce ownership for every journal read and write. Client-side checks are for interface behavior.
-- Clear the previous account's journal state and detach its Firestore listeners when the account changes or signs out.
+- Keep journal data and preferences on the device. Use explicit JSON import and export to move journals between devices.
 - Keep the repository safe to publish. Never commit credentials, private keys, or personal journal data.
 
 ## API and style boundaries
@@ -35,12 +33,12 @@ Kournal is a personal Bullet Journal for phones and computers. The code is publi
 - Keep declarations that describe the same state or calculation together, but separate them from the logic that consumes them.
 - In Svelte components, keep imports, component state, derived values, effects, handlers, and markup grouped by purpose. Separate these groups when their responsibility changes.
 - Put blank lines between CSS rules and distinct selector groups. Keep the declarations within each rule together.
-- Avoid uninterrupted blocks that mix unrelated work and excessive blank lines that fragment a single thought. Apply the same judgment across Svelte, TypeScript, CSS, Firestore Rules, and Rust source files.
+- Avoid uninterrupted blocks that mix unrelated work and excessive blank lines that fragment a single thought. Apply the same judgment across Svelte, TypeScript, CSS, and Rust source files.
 - Group test setup, the behavior being exercised, and assertions into distinct blocks. Keep assertions about the same outcome together.
 
 ## Validation
 
-After making changes, run `npm run format` to format the code and documentation. Run the project's type checks and static build for code changes. Check the native build when changing Tauri code or configuration. When changing authentication or Firestore rules, verify that signed-out users and other accounts cannot access a user's journal. Update setup or deployment documentation when the corresponding steps change.
+After making changes, run `npm run format` to format the code and documentation. Run the project's type checks and static build for code changes. Check the native build when changing Tauri code or configuration. Update setup and build documentation when the corresponding steps change.
 
 ## Solo maintenance
 

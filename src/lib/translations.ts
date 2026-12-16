@@ -9,7 +9,16 @@ const portuguese: Record<string, string> = {
   days: 'dias',
 
   'Could not export your journal.': 'Não foi possível exportar seu diário.',
-  'Saved to {path}': 'Salvo em {path}',
+  'Journal exported.': 'Diário exportado.',
+  'Import journal': 'Importar diário',
+  'Import this file and replace the current journal?':
+    'Importar este arquivo e substituir o diário atual?',
+  'Could not import your journal.': 'Não foi possível importar seu diário.',
+  'Choose a valid Kournal JSON file.':
+    'Escolha um arquivo JSON válido do Kournal.',
+  'Journal imported.': 'Diário importado.',
+  'Could not load your journal. You can restore it in Settings.':
+    'Não foi possível carregar seu diário. Você pode restaurá-lo em Configurações.',
   'Could not load your settings. Reopen Kournal to try again.':
     'Não foi possível carregar suas configurações. Reabra o Kournal para tentar novamente.',
   'Enter a habit name.': 'Informe o nome do hábito.',
@@ -48,9 +57,6 @@ const portuguese: Record<string, string> = {
   'Life span (years)': 'Duração da vida (anos)',
   Data: 'Dados',
   'Export journal': 'Exportar diário',
-  Account: 'Conta',
-  'Sign out': 'Sair',
-  'Signing out…': 'Saindo…',
   About: 'Sobre',
   Version: 'Versão',
   'Source code': 'Código-fonte',
@@ -61,8 +67,6 @@ const portuguese: Record<string, string> = {
   'Main navigation': 'Navegação principal',
   'Offline preview': 'Prévia offline',
   'Loading habits…': 'Carregando hábitos…',
-  'Signing in…': 'Entrando…',
-  'Continue with Google': 'Continuar com Google',
   'Set your date of birth': 'Configure sua data de nascimento',
   'Choose a birth date': 'Escolha sua data de nascimento',
   'Born {date}': 'Nascimento em {date}',
@@ -162,17 +166,7 @@ const portuguese: Record<string, string> = {
   'Could not save your settings. Try again.':
     'Não foi possível salvar suas configurações. Tente novamente.',
   'Could not save your changes. Try again.':
-    'Não foi possível salvar suas alterações. Tente novamente.',
-  'Could not start Google sign-in.':
-    'Não foi possível iniciar o login com Google.',
-  'Could not load your habits. Reopen Kournal to try again.':
-    'Não foi possível carregar seus hábitos. Reabra o Kournal para tentar novamente.',
-  'Could not sign out.': 'Não foi possível sair.',
-  'Could not sign in with Google.': 'Não foi possível entrar com Google.',
-  'Configure Google desktop sign-in to sync your habits.':
-    'Configure o login com Google no desktop para sincronizar seus hábitos.',
-  'Configure Firebase to sign in and sync your habits.':
-    'Configure o Firebase para entrar e sincronizar seus hábitos.'
+    'Não foi possível salvar suas alterações. Tente novamente.'
 };
 
 export function translate(

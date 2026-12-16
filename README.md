@@ -47,6 +47,8 @@
 
 ## Run it
 
+See [DEVELOPMENT.md](DEVELOPMENT.md) for platform setup, USB testing, package builds, and local storage paths.
+
 You’ll need Node.js 22.12 or later.
 
 ```sh
@@ -56,35 +58,57 @@ npm run dev:ui
 
 This opens an offline preview with sample habits. Changes reset when you reload. Click a date square to cycle its status, drag sideways to browse history, or drag a habit name to reorder it. Use the toolbar to search and filter.
 
-## Sync across devices
+## Offline storage and backups
 
-To use Google sign-in and sync your journal, set up a Firebase project on the Spark plan:
+Kournal saves your journal automatically on the device. Open **Settings → Export journal** to save a JSON file with your habits, history, and journal preferences. **Import journal** restores a Kournal JSON export, including exports from the previous version. Import replaces the current journal after confirmation and saves the previous file as `journal.before-import.json` in the app data directory.
 
-1. Create a Firebase project and web app. Copy its settings into `.env`, using `.env.example` as a guide.
-2. Enable Google sign-in in Firebase Authentication. Add `localhost` and your deployment domain to Authorized domains.
-3. Create the default Cloud Firestore database in production mode.
-4. Deploy the site and Firestore rules (replace `PROJECT_ID` with your Firebase project ID):
+The app uses the operating system's app data directory for the journal and its app config directory for device preferences such as language, appearance, and motion. Copy exports to another device or drive to protect against device loss. To move a journal from an older Kournal build, export it there before switching and import the JSON in the current app.
 
-```sh
-npm run build
-npx firebase-tools login
-npx firebase-tools deploy --only hosting,firestore --project PROJECT_ID
-```
+## Native apps
 
-Each account gets private habits and synced journal preferences, including the tracker title, date format, first day of the week, start of day, and Life settings. Language, appearance, motion, and remembered filters stay on the device.
-
-If you are upgrading an existing instance, deploy the updated Firestore rules before using the new journal preferences. Use **Settings → Export journal** to download a JSON copy of your habits and journal preferences.
-
-## Desktop app
-
-Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). For Google sign-in, create a **Desktop app** OAuth client in Google Cloud, add its client ID to Firebase Authentication’s Google provider safelist, and put the ID in `GOOGLE_DESKTOP_CLIENT_ID` in `.env`. If the client needs one, put its secret in `GOOGLE_DESKTOP_CLIENT_SECRET` too. Keep `.env` private.
+Install Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 npm run tauri dev
-npm run tauri build
 ```
 
-The desktop app opens Google sign-in in your system browser. To preview the desktop layout with sample data, run `npm run dev:ui:tauri`.
+### Build installers
+
+| Package                    | Build host | Command                                     |
+| -------------------------- | ---------- | ------------------------------------------- |
+| Windows installer (`.exe`) | Windows    | `npm run tauri build -- --bundles nsis`     |
+| Linux AppImage             | Linux      | `npm run tauri build -- --bundles appimage` |
+
+The Tauri build prints the path of each installer.
+
+To build the Windows x64 installer from Linux, install LLVM, LLD, NSIS, and `cargo-xwin` as described in the [Tauri cross-compilation guide](https://v2.tauri.app/distribute/windows-installer/#build-windows-apps-on-linux-and-macos). Then run:
+
+```sh
+rustup target add x86_64-pc-windows-msvc
+npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+### Build an Android APK
+
+Set up the Android SDK, NDK, and JDK using the [Tauri Android prerequisites](https://v2.tauri.app/start/prerequisites/#android). To build an installable debug APK for an ARM64 phone, run:
+
+```sh
+npm run tauri android init
+npm run tauri android build -- --debug --target aarch64 --apk
+```
+
+Run `android init` once per checkout. Building the APK works without an emulator or a connected phone. The debug APK is for testing. To distribute a release APK, [configure signing](https://v2.tauri.app/distribute/sign/android/) and build without `--debug`.
+
+### Test on an Android phone
+
+Enable USB debugging on the phone, connect it, and approve the debugging prompt. Forward port 5173 over USB and run Tauri with the same loopback address as the Vite server.
+
+```sh
+"$ANDROID_HOME/platform-tools/adb" reverse tcp:5173 tcp:5173
+npm run tauri android dev -- --host 127.0.0.1
+```
+
+Tauri installs the development build over USB. Keep the command running while editing the frontend for live updates. To preview with sample data on a PC, run `npm run dev:ui` in the browser or `npm run dev:ui:tauri` in the desktop app.
 
 ## License
 

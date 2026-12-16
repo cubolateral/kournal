@@ -3,10 +3,16 @@
   "identifier": "main",
   "windows": ["main"],
   "permissions": [
-    "allow-google-sign-in",
-    "allow-google-sign-in-configured",
-    "allow-export-journal",
+    "allow-load-journal",
+    "allow-save-journal",
+    "allow-load-device-preferences",
+    "allow-save-device-preferences",
     "allow-open-about",
-    "allow-show-main-window"
+    "allow-show-main-window",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "dialog:allow-message",
+    "fs:allow-read-text-file",
+    "fs:allow-write-text-file"
   ]
 }

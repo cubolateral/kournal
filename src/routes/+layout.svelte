@@ -2,9 +2,14 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
-  import type { User } from 'firebase/auth';
   import { asset, resolve } from '$app/paths';
   import { page } from '$app/state';
+  import {
+    decodeJournal,
+    emptyJournal,
+    encodeJournal,
+    type JournalBackup
+  } from '$lib/habits/backup';
   import { setJournal } from '$lib/habits/journal';
   import { MediaQuery } from 'svelte/reactivity';
   import { setSettings } from '$lib/settings';
@@ -31,9 +36,8 @@
   let { children } = $props();
 
   const visualMode = import.meta.env.DEV && import.meta.env.MODE === 'ui';
-  const desktop = isTauri();
-  let client: typeof import('$lib/firebase') | undefined = $state();
-  let account = $state.raw<User | null>(null);
+  const native = isTauri();
+  const desktop = native && !/Android|iPhone|iPad/i.test(navigator.userAgent);
   let habits = $state.raw<Habit[]>([]);
   let habitTitle = $state('');
   let now = $state<Date>();
@@ -41,11 +45,9 @@
   let journalPreferences = $state(journalDefaults);
   let systemLanguage = $state<'pt-BR' | 'en'>('en');
   let windowRequested = false;
-  let loadingSession = $state(!visualMode);
-  let habitsStatus = $state<LoadStatus>('ready');
-  let preferencesStatus = $state<LoadStatus>('ready');
-  let googleConfigured = $state(false);
-  let authPending = $state(false);
+  let habitsStatus = $state<LoadStatus>('loading');
+  let journalWrites = Promise.resolve();
+  let deviceWrites = Promise.resolve();
   let error = $state('');
   let openHabitId = $state<string | null>(null);
   const scrollPositions = new Map<string, { top: number; left: number }>();
@@ -60,7 +62,6 @@
   );
   const mounted = $derived(now !== undefined);
 
-  const showNavigation = $derived(visualMode || Boolean(account));
   const onCalendar = $derived(page.route.id === '/calendar');
   const onSettings = $derived(page.route.id === '/settings');
   const onLife = $derived(page.route.id === '/life');
@@ -73,12 +74,7 @@
       ? resolve('/habits') + '/?' + new URLSearchParams({ id: openHabitId })
       : resolve('/')
   );
-  const startupReady = $derived(
-    mounted &&
-      !loadingSession &&
-      habitsStatus !== 'loading' &&
-      preferencesStatus !== 'loading'
-  );
+  const startupReady = $derived(mounted && habitsStatus !== 'loading');
 
   $effect(() => {
     if (!mounted) return;
@@ -202,144 +198,66 @@
     systemLanguage = navigator.language.toLowerCase().startsWith('pt')
       ? 'pt-BR'
       : 'en';
-    const saved = readLocal<
-      Partial<typeof deviceDefaults> & { motion?: 'system' | 'reduce' | 'full' }
-    >('kournal-device', {});
-    const appearance = saved.appearance;
-    const { motion, ...savedPreferences } = saved;
-
-    device = {
-      ...deviceDefaults,
-      ...savedPreferences,
-      appearance:
-        appearance === 'system' ||
-        appearance === 'dark' ||
-        appearance === 'light'
-          ? appearance
-          : localStorageTheme(),
-      reduceMotion:
-        typeof saved.reduceMotion === 'boolean'
-          ? saved.reduceMotion
-          : motion === 'reduce'
-    };
-    if (visualMode)
-      habits = sampleHabits(journalDay(now, journalDefaults.startOfDay));
+    restoreDevice(readLocal('kournal-device', {}));
 
     const timer = window.setInterval(() => (now = new Date()), 1000);
 
-    let active = true;
-    let unsubscribeAuth: (() => void) | undefined;
-
-    if (!visualMode) {
-      import('$lib/firebase')
-        .then(async (firebase) => {
-          if (!active) return;
-
-          client = firebase;
-          if (!firebase.auth) {
-            loadingSession = false;
-
-            return;
-          }
-
-          googleConfigured = await firebase.googleSignInConfigured();
-          if (!active) return;
-
-          unsubscribeAuth = firebase.onAuthStateChanged(
-            firebase.auth,
-            (user) => {
-              scrollPositions.clear();
-              openHabitId = null;
-              habits = [];
-              habitTitle = '';
-              journalPreferences = journalDefaults;
-              preferencesStatus = user ? 'loading' : 'ready';
-              habitsStatus = user ? 'loading' : 'ready';
-              error = '';
-              account = user;
-              loadingSession = false;
-            }
-          );
-        })
-        .catch(() => {
-          if (!active) return;
-
-          error = 'Could not start Google sign-in.';
-          loadingSession = false;
-        });
+    if (native && !visualMode) void loadLocalData();
+    else {
+      if (visualMode)
+        habits = sampleHabits(journalDay(now, journalDefaults.startOfDay));
+      habitsStatus = 'ready';
     }
 
     return () => {
       if (desktop) delete document.body.dataset.sveltekitReplacestate;
 
-      active = false;
-      unsubscribeAuth?.();
       window.clearInterval(timer);
     };
   });
 
-  $effect(() => {
-    const uid = account?.uid;
-
-    if (!uid) return;
-
-    let active = true;
-    let unsubscribeHabits: (() => void) | undefined;
-    let unsubscribePreferences: (() => void) | undefined;
-
-    function failHabits() {
-      if (!active || account?.uid !== uid) return;
-
-      habitsStatus = 'failed';
-      error = 'Could not load your habits. Reopen Kournal to try again.';
+  function restoreDevice(
+    saved: Partial<typeof deviceDefaults> & {
+      motion?: 'system' | 'reduce' | 'full';
     }
+  ) {
+    const { motion, ...savedPreferences } = saved;
 
-    function failPreferences() {
-      if (!active || account?.uid !== uid) return;
+    device = {
+      ...deviceDefaults,
+      ...savedPreferences,
+      appearance: saved.appearance ?? localStorageTheme(),
+      reduceMotion: saved.reduceMotion ?? motion === 'reduce'
+    };
+  }
 
-      preferencesStatus = 'failed';
+  async function loadLocalData() {
+    const [savedDevice, savedJournal] = await Promise.allSettled([
+      invoke<string | null>('load_device_preferences'),
+      invoke<string | null>('load_journal')
+    ]);
+
+    try {
+      if (savedDevice.status === 'rejected') throw savedDevice.reason;
+      if (savedDevice.value) {
+        restoreDevice(JSON.parse(savedDevice.value));
+        writeLocal('kournal-device', device);
+      }
+    } catch {
       error = 'Could not load your settings. Reopen Kournal to try again.';
     }
 
-    import('$lib/habits/firestore')
-      .then(({ watchHabits, watchPreferences }) => {
-        if (!active || account?.uid !== uid) return;
+    try {
+      if (savedJournal.status === 'rejected') throw savedJournal.reason;
+      if (savedJournal.value !== null)
+        applyJournal(decodeJournal(savedJournal.value));
 
-        unsubscribeHabits = watchHabits(
-          uid,
-          (entries) => {
-            if (!active || account?.uid !== uid) return;
-
-            habits = entries;
-            habitsStatus = 'ready';
-          },
-          failHabits
-        );
-        unsubscribePreferences = watchPreferences(
-          uid,
-          ({ habitTitle: title, ...preferences }) => {
-            if (!active || account?.uid !== uid) return;
-
-            habitTitle = title;
-            journalPreferences = preferences;
-            preferencesStatus = 'ready';
-          },
-          failPreferences
-        );
-      })
-      .catch(() => {
-        if (!active || account?.uid !== uid) return;
-
-        preferencesStatus = 'failed';
-        failHabits();
-      });
-
-    return () => {
-      active = false;
-      unsubscribeHabits?.();
-      unsubscribePreferences?.();
-    };
-  });
+      habitsStatus = 'ready';
+    } catch {
+      habitsStatus = 'failed';
+      error = 'Could not load your journal. You can restore it in Settings.';
+    }
+  }
 
   function localStorageTheme() {
     try {
@@ -354,33 +272,82 @@
   function changeDevice(patch: Partial<typeof deviceDefaults>) {
     device = { ...device, ...patch };
     writeLocal('kournal-device', device);
-    if (patch.rememberFilters === false) writeLocal(filterStorageKey(), null);
-  }
+    if (patch.rememberFilters === false) writeLocal('kournal-filters', null);
+    if (!native || visualMode) return;
 
-  async function changeJournal(patch: Partial<JournalPreferences>) {
-    if (visualMode) {
-      journalPreferences = { ...journalPreferences, ...patch };
+    const contents = JSON.stringify(device);
 
-      return;
-    }
-
-    const uid = account?.uid;
-
-    if (!uid || preferencesStatus !== 'ready') return;
-
-    error = '';
-    try {
-      const { writePreferences } = await import('$lib/habits/firestore');
-
-      if (account?.uid === uid) await writePreferences(uid, patch);
-    } catch {
-      if (account?.uid === uid)
+    deviceWrites = deviceWrites
+      .then(() => invoke<void>('save_device_preferences', { contents }))
+      .catch(() => {
         error = 'Could not save your settings. Try again.';
-    }
+      });
   }
 
-  function filterStorageKey() {
-    return 'kournal-filters-' + (account?.uid ?? 'preview');
+  function currentJournal(): JournalBackup {
+    return {
+      ...emptyJournal,
+      title: habitTitle,
+      habits,
+      preferences: journalPreferences
+    };
+  }
+
+  function applyJournal(backup: JournalBackup) {
+    habits = backup.habits;
+    habitTitle = backup.title;
+    journalPreferences = backup.preferences;
+  }
+
+  function updateJournal(
+    update: (backup: JournalBackup) => JournalBackup,
+    importing = false
+  ) {
+    const write = journalWrites.then(async () => {
+      if (!importing && habitsStatus !== 'ready') return false;
+
+      try {
+        const backup = update(currentJournal());
+
+        if (native && !visualMode)
+          await invoke('save_journal', {
+            contents: encodeJournal(backup),
+            importing
+          });
+
+        applyJournal(backup);
+        habitsStatus = 'ready';
+        error = '';
+
+        return true;
+      } catch {
+        if (!importing) error = 'Could not save your changes. Try again.';
+
+        return false;
+      }
+    });
+
+    journalWrites = write.then(() => {});
+
+    return write;
+  }
+
+  function changeJournal(patch: Partial<JournalPreferences>) {
+    return updateJournal((backup) => ({
+      ...backup,
+      preferences: { ...backup.preferences, ...patch }
+    }));
+  }
+
+  function changeHabit(change: HabitChange) {
+    return updateJournal((backup) => ({
+      ...backup,
+      habits: applyHabitChange(backup.habits, change)
+    }));
+  }
+
+  function renameHabitTitle(title: string) {
+    return updateJournal((backup) => ({ ...backup, title }));
   }
 
   setSettings({
@@ -396,111 +363,25 @@
     get reducedMotion() {
       return reducedMotion;
     },
-    get account() {
-      return account;
-    },
-    get authPending() {
-      return authPending;
-    },
     get canEditJournal() {
-      return visualMode || Boolean(account && preferencesStatus === 'ready');
+      return habitsStatus === 'ready';
     },
     get canExport() {
-      return (
-        visualMode ||
-        Boolean(
-          account && habitsStatus === 'ready' && preferencesStatus === 'ready'
-        )
-      );
+      return habitsStatus === 'ready';
     },
-    get filterStorageKey() {
-      return filterStorageKey();
-    },
+    filterStorageKey: 'kournal-filters',
     changeDevice,
     changeJournal,
-    signOut: changeSession,
+    exportJournal: async () => {
+      await journalWrites;
+
+      return encodeJournal(currentJournal());
+    },
+    importJournal: (backup) => updateJournal(() => backup, true),
     t,
     date: (key, options) =>
       displayDate(key, locale, journalPreferences.dateFormat, options)
   });
-
-  async function changeSession() {
-    if (!client?.auth || authPending) return;
-
-    authPending = true;
-    error = '';
-    try {
-      if (account) {
-        await client.signOut(client.auth);
-      } else {
-        await client.signInWithGoogle(client.auth);
-      }
-    } catch (cause) {
-      error = account
-        ? 'Could not sign out.'
-        : typeof cause === 'string'
-          ? cause
-          : 'Could not sign in with Google.';
-    } finally {
-      authPending = false;
-    }
-  }
-
-  async function changeHabit(change: HabitChange) {
-    error = '';
-    if (visualMode) {
-      habits = applyHabitChange(habits, change);
-
-      return true;
-    }
-
-    const uid = account?.uid;
-
-    if (!uid) return false;
-
-    try {
-      const { writeHabit } = await import('$lib/habits/firestore');
-
-      if (account?.uid !== uid) return false;
-
-      await writeHabit(uid, change);
-
-      return account?.uid === uid;
-    } catch {
-      if (account?.uid === uid)
-        error = 'Could not save your changes. Try again.';
-      return false;
-    }
-  }
-
-  async function renameHabitTitle(value: string) {
-    if (visualMode) {
-      habitTitle = value;
-
-      return true;
-    }
-
-    const uid = account?.uid;
-
-    if (!uid) return false;
-
-    try {
-      const { writeHabitTitle } = await import('$lib/habits/firestore');
-
-      if (account?.uid !== uid) return false;
-
-      await writeHabitTitle(uid, value);
-      if (account?.uid !== uid) return false;
-
-      habitTitle = value;
-
-      return true;
-    } catch {
-      if (account?.uid === uid)
-        error = 'Could not save your changes. Try again.';
-      return false;
-    }
-  }
 
   setJournal({
     get habits() {
@@ -574,7 +455,7 @@
 
 <main
   class="shell page-frame"
-  class:with-navigation={showNavigation}
+  class:with-navigation={mounted}
   class:timeline-frame={onTimeline}
 >
   {#if error}
@@ -586,38 +467,14 @@
     </p>
   {/if}
 
-  {#if loadingSession || (!onSettings && (habitsStatus !== 'ready' || (preferencesStatus === 'loading' && !error)))}
-    {#if !error}
-      <p class="text-sm text-muted" role="status">{t('Loading habits…')}</p>
-    {/if}
-  {:else if visualMode || account}
-    {#key account?.uid}
-      {@render children()}
-    {/key}
-  {:else}
-    <h1 class="text-3xl font-bold tracking-tight">{t('Habits')}</h1>
-    {#if client?.auth && googleConfigured}
-      <button
-        type="button"
-        class="primary-button mt-6"
-        onclick={changeSession}
-        disabled={authPending}
-      >
-        {t(authPending ? 'Signing in…' : 'Continue with Google')}
-      </button>
-    {:else if !error}
-      <p class="mt-4 text-sm text-muted">
-        {t(
-          client?.auth
-            ? 'Configure Google desktop sign-in to sync your habits.'
-            : 'Configure Firebase to sign in and sync your habits.'
-        )}
-      </p>
-    {/if}
+  {#if habitsStatus === 'loading'}
+    <p class="text-sm text-muted" role="status">{t('Loading habits…')}</p>
+  {:else if habitsStatus === 'ready' || onSettings}
+    {@render children()}
   {/if}
 </main>
 
-{#if showNavigation}
+{#if mounted}
   <nav
     class="bottom-navigation fixed inset-x-0 bottom-0 z-10 flex justify-center bg-page pb-[env(safe-area-inset-bottom)]"
     aria-label={t('Main navigation')}
