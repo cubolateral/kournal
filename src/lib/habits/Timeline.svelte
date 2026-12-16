@@ -29,7 +29,7 @@
   const journal = getJournal();
   const canvasBleedX = 28;
   const canvasBleedY = 28;
-  const dragThreshold = 5;
+  const dragThreshold = 12;
 
   const lifeWeeks = $derived(settings.journal.lifeSpan * 52);
 
@@ -71,6 +71,12 @@
   let pointer: Point | undefined;
   let lastDrawnPointer: Point | undefined;
   let releasedDrag: Point | undefined;
+  type Sweep = { position: Point; previous: Point };
+  const touches = new Map<
+    number,
+    Sweep & { start: Point; dragging: boolean }
+  >();
+  const releasedTouches: Sweep[] = [];
   let restingDots: HTMLCanvasElement | undefined;
   let gesture:
     | { id: number; start: Point; index: number | undefined; dragging: boolean }
@@ -555,17 +561,31 @@
     let moving = false;
 
     const end = releasedDrag ?? (gesture?.dragging ? pointer : undefined);
-    const start = end && (lastDrawnPointer ?? end);
-    const pathX = start && end ? end.x - start.x : 0;
-    const pathY = start && end ? end.y - start.y : 0;
-    const pathLength = Math.hypot(pathX, pathY);
-    const directionX = pathLength ? pathX / pathLength : 0;
-    const directionY = pathLength ? pathY / pathLength : 0;
+    const activeTouches = [...touches.values()].filter(
+      (touch) => touch.dragging
+    );
+    const sweeps = [...activeTouches, ...releasedTouches];
+    if (end) sweeps.push({ position: end, previous: lastDrawnPointer ?? end });
 
     const days = new Set(offsets.keys());
-    if (start && end) addNearbyDays(days, start, end, repulsionReachPx);
+    const trajectories = sweeps.map(({ previous: start, position: end }) => {
+      const pathX = end.x - start.x;
+      const pathY = end.y - start.y;
+      const length = Math.hypot(pathX, pathY);
+
+      addNearbyDays(days, start, end, repulsionReachPx);
+
+      return {
+        start,
+        length,
+        directionX: length ? pathX / length : 0,
+        directionY: length ? pathY / length : 0
+      };
+    });
     if (pointer) addNearbyDays(days, pointer, pointer, repulsionReachPx);
     releasedDrag = undefined;
+    releasedTouches.length = 0;
+    for (const touch of activeTouches) touch.previous = touch.position;
 
     const pressIndex = press?.index;
     const pressedScale = pressScaleAt(time);
@@ -582,7 +602,12 @@
       let targetY = 0;
       let elapsed = delta;
 
-      if (start) {
+      for (const {
+        start,
+        length: pathLength,
+        directionX,
+        directionY
+      } of trajectories) {
         const along = (x - start.x) * directionX + (y - start.y) * directionY;
         const closest = Math.min(pathLength, Math.max(0, along));
         let dx = x - (start.x + directionX * closest);
@@ -600,14 +625,23 @@
             dx = -directionY * side;
 
             dy = directionX * side;
-            targetX = dx * force;
-            targetY = dy * force;
+            targetX += dx * force;
+            targetY += dy * force;
           } else if (distance > 0) {
-            targetX = (dx / distance) * force;
-            targetY = (dy / distance) * force;
+            targetX += (dx / distance) * force;
+            targetY += (dy / distance) * force;
           }
           // A fast pass may reach a dot for only one frame.
           if (closest < pathLength) elapsed = Math.max(delta, 0.032);
+        }
+      }
+
+      if (trajectories.length > 1) {
+        const strength = Math.hypot(targetX, targetY);
+
+        if (strength > repulsionForcePx) {
+          targetX *= repulsionForcePx / strength;
+          targetY *= repulsionForcePx / strength;
         }
       }
 
@@ -650,9 +684,15 @@
       date: number,
       snapshots: WeightedSnapshot[]
     ) {
-      const distance = pointer
+      let distance = pointer
         ? Math.hypot(x - pointer.x, y - pointer.y)
         : Infinity;
+      for (const { position } of activeTouches)
+        distance = Math.min(
+          distance,
+          Math.hypot(x - position.x, y - position.y)
+        );
+
       const baseScale = dayBaseScale(snapshots, date);
       const proximity =
         dotScale(distance, unknown) - dotScale(Infinity, unknown);
@@ -813,6 +853,8 @@
           : day * monthsInYear + month;
       }
       offsets.clear();
+      touches.clear();
+      releasedTouches.length = 0;
       previousYearLandscape = yearLandscape;
       pointer = undefined;
       gesture = undefined;
@@ -935,32 +977,49 @@
     };
   }
 
+  function movedBeyondThreshold(start: Point, position: Point) {
+    return (
+      Math.hypot(position.x - start.x, position.y - start.y) >= dragThreshold
+    );
+  }
+
   function trackGlobalPointer(event: PointerEvent) {
-    if (
-      gesture ? gesture.id !== event.pointerId : event.pointerType === 'touch'
-    )
+    const touch = touches.get(event.pointerId);
+    const ownsPress = gesture?.id === event.pointerId;
+
+    if (!touch && !ownsPress && (gesture || event.pointerType === 'touch'))
       return;
+
     const position = point(event);
 
     if (!position) return;
 
     const previous = pointer;
-
-    pointer = position;
+    if (touch) {
+      touch.position = position;
+      touch.dragging ||= movedBeyondThreshold(touch.start, position);
+    }
+    if (event.pointerType !== 'touch') pointer = position;
     if (
+      ownsPress &&
       gesture &&
       !gesture.dragging &&
-      Math.hypot(position.x - gesture.start.x, position.y - gesture.start.y) >=
-        dragThreshold
+      movedBeyondThreshold(gesture.start, position)
     ) {
       gesture.dragging = true;
       releaseScale();
     }
-    if (gesture || isNearMap(position) || (previous && isNearMap(previous)))
+    if (
+      event.pointerType === 'touch'
+        ? touch?.dragging
+        : gesture || isNearMap(position) || (previous && isNearMap(previous))
+    )
       requestDraw();
   }
 
   function clearPointer() {
+    touches.clear();
+    releasedTouches.length = 0;
     gesture = undefined;
     pointer = undefined;
     lastDrawnPointer = undefined;
@@ -972,6 +1031,7 @@
   function clearPointerOnLeave(event: PointerEvent) {
     if (
       !gesture &&
+      !touches.size &&
       event.pointerType !== 'touch' &&
       event.relatedTarget === null
     )
@@ -979,7 +1039,7 @@
   }
 
   function startPress(event: PointerEvent) {
-    if (gesture || !event.isPrimary || event.button !== 0) return;
+    if (event.button !== 0) return;
 
     const target = event.target instanceof Element ? event.target : undefined;
 
@@ -990,6 +1050,25 @@
     if (!position) return;
 
     const inSurface = target?.closest('.map-surface');
+    const isTouch = event.pointerType === 'touch';
+
+    if (isTouch && target?.closest('.timeline-frame')) {
+      touches.set(event.pointerId, {
+        position,
+        previous: position,
+        start: position,
+        dragging: false
+      });
+      pointer = undefined;
+
+      if (gesture) {
+        gesture.dragging = true;
+        releaseScale();
+      }
+      requestDraw();
+    }
+
+    if (gesture || !event.isPrimary || touches.size > 1) return;
 
     if (
       !inSurface &&
@@ -1001,8 +1080,8 @@
     const index = inSurface ? hitTest(position) : undefined;
     const time = performance.now();
 
-    pointer = position;
-    lastDrawnPointer = position;
+    pointer = isTouch ? undefined : position;
+    lastDrawnPointer = pointer;
     releasedDrag = undefined;
     gesture = {
       id: event.pointerId,
@@ -1017,21 +1096,35 @@
         from: press?.index === index ? pressScaleAt(time) : 1,
         releasing: false
       };
-    if (inSurface) inSurface.setPointerCapture(event.pointerId);
+    if (inSurface && !isTouch) inSurface.setPointerCapture(event.pointerId);
     requestDraw();
   }
 
   function endPress(event: PointerEvent) {
-    if (!gesture || gesture.id !== event.pointerId) return;
+    const touch = touches.get(event.pointerId);
+
+    if (!touch && gesture?.id !== event.pointerId) return;
 
     const position = point(event);
+
+    if (touch) {
+      touches.delete(event.pointerId);
+      if (
+        event.type === 'pointerup' &&
+        position &&
+        (touch.dragging || movedBeyondThreshold(touch.start, position))
+      )
+        releasedTouches.push({ position, previous: touch.previous });
+      requestDraw();
+    }
+
+    if (!gesture || gesture.id !== event.pointerId) return;
 
     if (
       event.type === 'pointerup' &&
       !gesture.dragging &&
       position &&
-      Math.hypot(position.x - gesture.start.x, position.y - gesture.start.y) <
-        dragThreshold
+      !movedBeyondThreshold(gesture.start, position)
     ) {
       const day =
         gesture.index !== undefined && gesture.index < units
@@ -1042,12 +1135,9 @@
     }
     if (
       event.type === 'pointerup' &&
+      event.pointerType !== 'touch' &&
       position &&
-      (gesture.dragging ||
-        Math.hypot(
-          position.x - gesture.start.x,
-          position.y - gesture.start.y
-        ) >= dragThreshold)
+      (gesture.dragging || movedBeyondThreshold(gesture.start, position))
     )
       releasedDrag = position;
     gesture = undefined;
@@ -1277,6 +1367,10 @@
     color: var(--muted);
   }
 
+  :global(.timeline-frame:has(.timeline)) {
+    touch-action: none;
+  }
+
   .timeline {
     display: flex;
     flex: 1;
@@ -1434,7 +1528,6 @@
     width: 100%;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
-    touch-action: pan-y;
   }
 
   .map-surface {
