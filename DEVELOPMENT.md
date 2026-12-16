@@ -113,6 +113,8 @@ npm run tauri android build -- --debug --target aarch64 --apk
 
 This builds a debug-signed APK for an ARM64 phone without a connected device. The output is usually `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`. For a release APK, [configure signing](https://v2.tauri.app/distribute/sign/android/) and build without `--debug`.
 
+The Android development and build commands generate launcher icons from [the icon manifest](src-tauri/icons/android.json). The padded foreground keeps the logo within the visible area of adaptive launcher masks. Run `npm run icons:android` after `android init` if you open the generated project directly in Android Studio. Keep the generated launcher resources under `src-tauri/gen/android/`.
+
 ### Common setup errors
 
 | Error                                  | What to check                                                                                                                                                       |
