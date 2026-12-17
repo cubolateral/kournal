@@ -167,12 +167,12 @@
         {/each}
       </div>
       <div
-        class="min-w-0 flex-1 h-[clamp(13rem,23vw,22rem)]"
+        class="min-w-0 flex-1 h-[clamp(13rem,23vw,22rem)] touch-pinch-zoom"
         bind:clientWidth={width}
         bind:clientHeight={height}
       >
         <svg
-          class="block w-full touch-pan-y overflow-visible"
+          class="block w-full overflow-visible"
           role="img"
           aria-label={t('Score history')}
           viewBox={'0 0 ' + width + ' ' + height}
