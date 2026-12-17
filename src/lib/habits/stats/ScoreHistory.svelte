@@ -7,6 +7,7 @@
 
   const settings = getSettings();
   const { t } = settings;
+  const touchRadius = 32;
 
   function formatDate(day: number, options?: Intl.DateTimeFormatOptions) {
     return settings.date(dateKey(day), options);
@@ -98,8 +99,27 @@
     return 4 + fraction * Math.max(0, width - 8);
   }
 
+  function isCurveHit(target: EventTarget | null) {
+    return (
+      target instanceof Element && target.classList.contains('curve-hit-area')
+    );
+  }
+
+  function keepCurveDrag(svg: SVGSVGElement) {
+    function moveTouch(event: TouchEvent) {
+      // Touch events keep the original target while the finger moves.
+      if (event.touches.length === 1 && isCurveHit(event.target)) {
+        event.preventDefault();
+      }
+    }
+
+    svg.addEventListener('touchmove', moveTouch, { passive: false });
+    return () => svg.removeEventListener('touchmove', moveTouch);
+  }
+
   function down(event: PointerEvent) {
     if (!event.isPrimary || event.button !== 0) return;
+    if (event.pointerType === 'touch' && !isCurveHit(event.target)) return;
 
     (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
@@ -167,7 +187,7 @@
         {/each}
       </div>
       <div
-        class="min-w-0 flex-1 h-[clamp(13rem,23vw,22rem)] touch-pinch-zoom"
+        class="min-w-0 flex-1 h-[clamp(13rem,23vw,22rem)]"
         bind:clientWidth={width}
         bind:clientHeight={height}
       >
@@ -177,6 +197,7 @@
           aria-label={t('Score history')}
           viewBox={'0 0 ' + width + ' ' + height}
           style:height={height + 'px'}
+          {@attach keepCurveDrag}
           onpointerdown={down}
           onpointermove={move}
           onpointerup={release}
@@ -187,12 +208,29 @@
             <g class="trace">
               {#if points.length === 1}
                 <circle
+                  class="curve-hit-area"
+                  cx={points[0].x}
+                  cy={bentY(points[0])}
+                  r={touchRadius}
+                  fill="transparent"
+                />
+                <circle
                   cx={points[0].x}
                   cy={bentY(points[0])}
                   r="2"
                   fill="var(--habit-color)"
                 />
               {:else}
+                <polyline
+                  class="curve-hit-area"
+                  points={path}
+                  stroke="transparent"
+                  fill="none"
+                  stroke-width={2 * touchRadius}
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                  vector-effect="non-scaling-stroke"
+                />
                 <polyline
                   points={path}
                   stroke="var(--habit-color)"
@@ -230,7 +268,12 @@
 
 <style>
   .trace {
+    pointer-events: none;
     transition: opacity var(--motion-settle);
+  }
+
+  .curve-hit-area {
+    pointer-events: painted;
   }
 
   @starting-style {
