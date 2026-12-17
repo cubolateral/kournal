@@ -41,12 +41,15 @@
   let busy = $state(false);
   let error = $state('');
   let keyboardInset = $state(0);
-  let dragStart: { id: number; y: number } | undefined = $state();
+  let dragStart:
+    { id: number; x: number; y: number; target: Element } | undefined;
+  let dragging = $state(false);
   let dragOffset = $state(0);
   let springBack = $state(false);
   let closing = $state(false);
   let pressedOutside = false;
   let pressedOutsideOptions = false;
+  let suppressClick = false;
 
   onMount(() => {
     if (habit) {
@@ -116,18 +119,31 @@
   }
 
   function rememberPointerDown(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0) return;
+
     const options = dialog.querySelector(':popover-open');
 
+    suppressClick = false;
+    dragStart = undefined;
     pressedOutside = isOutside(event);
     pressedOutsideOptions =
       !!options && !event.composedPath().includes(options);
     if (pressedOutsideOptions) event.preventDefault();
+
+    if (android && !busy && !closing && !pressedOutside && !options) {
+      dragStart = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        target: event.target as Element
+      };
+    }
   }
 
   function dismissOnClick(event: MouseEvent) {
     if (event.detail === 0) return;
 
-    if (pressedOutsideOptions) {
+    if (suppressClick || pressedOutsideOptions) {
       // The browser may have already hidden the popover on pointerup.
       event.preventDefault();
       event.stopPropagation();
@@ -145,34 +161,74 @@
     else void close();
   }
 
-  function startDrag(event: PointerEvent) {
-    if (
-      busy ||
-      closing ||
-      dragStart ||
-      pressedOutsideOptions ||
-      event.button !== 0
-    )
-      return;
+  function canScroll(element: Element | null, distance: number) {
+    if (!element) return false;
 
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    springBack = false;
-    dragStart = { id: event.pointerId, y: event.clientY };
+    return distance > 0
+      ? element.scrollTop > 1
+      : element.scrollTop + element.clientHeight < element.scrollHeight - 1;
+  }
+
+  function updateDrag(x: number, y: number, touch: boolean) {
+    const start = dragStart;
+    if (!start) return;
+
+    const distance = y - start.y;
+    if (!dragging) {
+      const horizontal = Math.abs(x - start.x);
+      if (Math.max(horizontal, Math.abs(distance)) < 6) return;
+
+      // Give the form and textarea priority while they can scroll in this direction.
+      if (
+        horizontal > Math.abs(distance) ||
+        (touch &&
+          (canScroll(start.target.closest('textarea'), distance) ||
+            canScroll(start.target.closest('form'), distance)))
+      ) {
+        dragStart = undefined;
+        return;
+      }
+
+      dialog.setPointerCapture(start.id);
+      dragging = true;
+      suppressClick = true;
+      springBack = false;
+    }
+
+    dragOffset = distance < 0 ? (36 * distance) / (72 - distance) : distance;
   }
 
   function moveDrag(event: PointerEvent) {
-    if (dragStart?.id !== event.pointerId) return;
+    if (event.pointerType !== 'touch' && dragStart?.id === event.pointerId) {
+      updateDrag(event.clientX, event.clientY, false);
+    }
+  }
 
-    const distance = event.clientY - dragStart.y;
-    dragOffset = distance < 0 ? (36 * distance) / (72 - distance) : distance;
+  function trackTouch(node: HTMLDialogElement) {
+    if (!android) return;
+
+    function moveTouch(event: TouchEvent) {
+      const finger = event.touches[0];
+      if (event.touches.length !== 1 || !event.cancelable) return;
+
+      updateDrag(finger.clientX, finger.clientY, true);
+      if (dragging) event.preventDefault();
+    }
+
+    node.addEventListener('touchmove', moveTouch, { passive: false });
+    return () => node.removeEventListener('touchmove', moveTouch);
   }
 
   function endDrag(event: PointerEvent) {
     if (dragStart?.id !== event.pointerId) return;
+    if (event.type === 'lostpointercapture' && event.target !== dialog) return;
 
     const dismiss =
-      event.type === 'pointerup' && event.clientY - dragStart.y >= 64;
+      dragging &&
+      event.type === 'pointerup' &&
+      event.clientY - dragStart.y >= 64;
     dragStart = undefined;
+    dragging = false;
 
     if (dismiss && !busy) void close();
     else {
@@ -230,30 +286,24 @@
 <dialog
   class="habit-editor-dialog"
   class:bottom-sheet={android}
-  class:dragging={dragStart !== undefined}
+  class:dragging
   class:spring-back={springBack}
   class:closing
   style:--keyboard-inset={`${keyboardInset}px`}
   style:--sheet-lift={`${Math.max(0, -dragOffset)}px`}
   style:--sheet-slide={`${Math.max(0, dragOffset)}px`}
   bind:this={dialog}
+  {@attach trackTouch}
   aria-labelledby="habit-form-title"
   onclose={onClose}
   oncancel={cancel}
   onpointerdowncapture={rememberPointerDown}
+  onpointermove={moveDrag}
+  onpointerup={endDrag}
+  onpointercancel={endDrag}
+  onlostpointercapture={endDrag}
   onclickcapture={dismissOnClick}
 >
-  {#if android}
-    <div
-      class="sheet-handle"
-      aria-hidden="true"
-      onpointerdown={startDrag}
-      onpointermove={moveDrag}
-      onpointerup={endDrag}
-      onpointercancel={endDrag}
-      onlostpointercapture={endDrag}
-    ></div>
-  {/if}
   <div class="dialog-header">
     <h2 id="habit-form-title" tabindex="-1">
       {t(habit ? 'Edit habit' : 'New habit')}
@@ -454,7 +504,6 @@
 
   dialog.bottom-sheet .dialog-header {
     flex-shrink: 0;
-    padding-block-start: 0.375rem;
   }
 
   dialog.bottom-sheet .dialog-body {
@@ -462,33 +511,5 @@
     padding-block-end: calc(1.25rem + env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .sheet-handle {
-    display: grid;
-    flex: 0 0 40px;
-    place-items: center;
-    touch-action: none;
-    cursor: grab;
-  }
-
-  .sheet-handle::before {
-    content: '';
-    inline-size: 2rem;
-    block-size: 0.25rem;
-    border-radius: 1rem;
-    background: var(--muted);
-    transition:
-      inline-size var(--motion-feedback),
-      background-color var(--motion-feedback);
-  }
-
-  .dragging .sheet-handle {
-    cursor: grabbing;
-  }
-
-  .dragging .sheet-handle::before {
-    inline-size: 3rem;
-    background-color: var(--ink);
   }
 </style>
