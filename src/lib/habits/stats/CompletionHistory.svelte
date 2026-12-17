@@ -104,7 +104,7 @@
     <p class="py-3 text-sm text-muted">{t('No records yet.')}</p>
   {:else}
     <div
-      class="overflow-x-auto cursor-grab active:cursor-grabbing [scrollbar-width:none]"
+      class="overflow-x-auto cursor-grab active:cursor-grabbing"
       bind:this={rail}
       use:pan={{ onReachEnd: loadOlder }}
     >

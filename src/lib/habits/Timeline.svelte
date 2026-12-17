@@ -1324,17 +1324,6 @@
 {/if}
 
 <style>
-  /* Keep the measured width stable when the legend makes the page scroll. */
-  :global(html:has(.year-view)) {
-    scrollbar-gutter: stable;
-  }
-
-  @supports not (scrollbar-gutter: stable) {
-    :global(html:has(.year-view)) {
-      overflow-y: scroll;
-    }
-  }
-
   .life-empty {
     display: flex;
     flex: 1;

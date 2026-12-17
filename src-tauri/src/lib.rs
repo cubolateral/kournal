@@ -51,6 +51,31 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AtomicBool::new(false))
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            if let Some(webview) = app.get_webview_window("main") {
+                webview.with_webview(|webview| {
+                    webview.jni_handle().exec(|env, _, view| {
+                        // Android draws the WebView's own scrollbars outside the page CSS.
+                        for method in [
+                            "setVerticalScrollBarEnabled",
+                            "setHorizontalScrollBarEnabled",
+                        ] {
+                            if let Err(error) = env.call_method(
+                                view,
+                                method,
+                                "(Z)V",
+                                &[jni::objects::JValue::Bool(0)],
+                            ) {
+                                let _ = env.exception_clear();
+                                eprintln!(
+                                    "Could not call {method} on the Android WebView: {error}"
+                                );
+                            }
+                        }
+                    });
+                })?;
+            }
+
             let app = app.handle().clone();
 
             // Recover the window if the document fails before it can signal readiness.

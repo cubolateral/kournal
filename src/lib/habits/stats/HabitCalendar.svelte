@@ -346,7 +346,7 @@
 <section>
   <h2>{t('Calendar')}</h2>
   <div
-    class="mt-3 overflow-x-auto select-none [scrollbar-width:none]"
+    class="mt-3 overflow-x-auto select-none"
     data-history-scroll
     bind:this={viewport}
     bind:clientWidth={width}

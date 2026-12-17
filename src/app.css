@@ -67,6 +67,14 @@
   --unknown: #737373;
 }
 
+* {
+  scrollbar-width: none;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
 body {
   @apply bg-page font-sans text-ink antialiased;
   display: flex;
@@ -157,13 +165,8 @@ button:disabled {
 
 .viewport {
   @apply overflow-x-auto select-none;
-  scrollbar-width: none;
   overscroll-behavior-x: none;
   scroll-padding-inline-start: var(--habit-width);
-}
-
-.viewport::-webkit-scrollbar {
-  display: none;
 }
 
 .viewport:focus-visible {
