@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { browser } from '$app/environment';
   import { getSettings } from '$lib/settings';
   import LineInput from '$lib/controls/LineInput.svelte';
   import LineSelect from '$lib/controls/LineSelect.svelte';
   import RadioOption from '$lib/controls/RadioOption.svelte';
   import LineTextarea from '$lib/controls/LineTextarea.svelte';
-  import X from '@lucide/svelte/icons/x';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
     defaultHabitColor,
     frequencies,
@@ -16,6 +16,7 @@
   } from './model';
 
   const { t } = getSettings();
+  const android = browser && /Android/i.test(navigator.userAgent);
 
   let {
     habit,
@@ -39,6 +40,13 @@
   let days = $state<number | undefined>(7);
   let busy = $state(false);
   let error = $state('');
+  let keyboardInset = $state(0);
+  let dragStart: { id: number; y: number } | undefined = $state();
+  let dragOffset = $state(0);
+  let springBack = $state(false);
+  let closing = $state(false);
+  let pressedOutside = false;
+  let pressedOutsideOptions = false;
 
   onMount(() => {
     if (habit) {
@@ -51,13 +59,131 @@
         days = habit.days;
       }
     }
+
     dialog.showModal();
-    nameInput?.focus();
+    if (android) dialog.querySelector('h2')?.focus();
+    else nameInput?.focus();
+
+    const viewport = android ? window.visualViewport : null;
+    if (!viewport) return;
+
+    const updateKeyboardInset = () => {
+      keyboardInset = Math.max(
+        0,
+        window.innerHeight - viewport.height - viewport.offsetTop
+      );
+    };
+
+    updateKeyboardInset();
+    viewport.addEventListener('resize', updateKeyboardInset);
+    viewport.addEventListener('scroll', updateKeyboardInset);
+
+    return () => {
+      viewport.removeEventListener('resize', updateKeyboardInset);
+      viewport.removeEventListener('scroll', updateKeyboardInset);
+    };
   });
+
+  async function close() {
+    if (busy || closing) return;
+
+    dialog.querySelector<HTMLElement>(':popover-open')?.hidePopover();
+    closing = true;
+    await tick();
+
+    const transition = dialog
+      .getAnimations()
+      .find(
+        (animation) =>
+          animation instanceof CSSTransition &&
+          animation.transitionProperty === (android ? 'translate' : 'opacity')
+      );
+    await transition?.finished.catch(() => {});
+
+    dialog.close();
+  }
+
+  function isOutside(event: MouseEvent) {
+    if (event.target !== dialog) return false;
+
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    return (
+      event.clientX < left ||
+      event.clientX >= right ||
+      event.clientY < top ||
+      event.clientY >= bottom
+    );
+  }
+
+  function rememberPointerDown(event: PointerEvent) {
+    const options = dialog.querySelector(':popover-open');
+
+    pressedOutside = isOutside(event);
+    pressedOutsideOptions =
+      !!options && !event.composedPath().includes(options);
+    if (pressedOutsideOptions) event.preventDefault();
+  }
+
+  function dismissOnClick(event: MouseEvent) {
+    if (event.detail === 0) return;
+
+    if (pressedOutsideOptions) {
+      // The browser may have already hidden the popover on pointerup.
+      event.preventDefault();
+      event.stopPropagation();
+      dialog.querySelector<HTMLElement>(':popover-open')?.hidePopover();
+    } else if (pressedOutside && isOutside(event)) {
+      void close();
+    }
+  }
+
+  function cancel(event: Event) {
+    event.preventDefault();
+
+    const options = dialog.querySelector<HTMLElement>(':popover-open');
+    if (options) options.hidePopover();
+    else void close();
+  }
+
+  function startDrag(event: PointerEvent) {
+    if (
+      busy ||
+      closing ||
+      dragStart ||
+      pressedOutsideOptions ||
+      event.button !== 0
+    )
+      return;
+
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    springBack = false;
+    dragStart = { id: event.pointerId, y: event.clientY };
+  }
+
+  function moveDrag(event: PointerEvent) {
+    if (dragStart?.id !== event.pointerId) return;
+
+    const distance = event.clientY - dragStart.y;
+    dragOffset = distance < 0 ? (36 * distance) / (72 - distance) : distance;
+  }
+
+  function endDrag(event: PointerEvent) {
+    if (dragStart?.id !== event.pointerId) return;
+
+    const dismiss =
+      event.type === 'pointerup' && event.clientY - dragStart.y >= 64;
+    dragStart = undefined;
+
+    if (dismiss && !busy) void close();
+    else {
+      springBack = dragOffset < 0;
+      dragOffset = 0;
+    }
+  }
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || closing) return;
 
     const title = name.trim();
 
@@ -96,31 +222,42 @@
     });
 
     busy = false;
-    if (saved) dialog.close();
+    if (saved) void close();
     else error = 'Could not save this habit. Try again.';
   }
 </script>
 
 <dialog
   class="habit-editor-dialog"
+  class:bottom-sheet={android}
+  class:dragging={dragStart !== undefined}
+  class:spring-back={springBack}
+  class:closing
+  style:--keyboard-inset={`${keyboardInset}px`}
+  style:--sheet-lift={`${Math.max(0, -dragOffset)}px`}
+  style:--sheet-slide={`${Math.max(0, dragOffset)}px`}
   bind:this={dialog}
   aria-labelledby="habit-form-title"
   onclose={onClose}
-  oncancel={(event) => {
-    if (busy) event.preventDefault();
-  }}
+  oncancel={cancel}
+  onpointerdowncapture={rememberPointerDown}
+  onclickcapture={dismissOnClick}
 >
+  {#if android}
+    <div
+      class="sheet-handle"
+      aria-hidden="true"
+      onpointerdown={startDrag}
+      onpointermove={moveDrag}
+      onpointerup={endDrag}
+      onpointercancel={endDrag}
+      onlostpointercapture={endDrag}
+    ></div>
+  {/if}
   <div class="dialog-header">
-    <h2 id="habit-form-title">{t(habit ? 'Edit habit' : 'New habit')}</h2>
-    <button
-      class="icon-button"
-      type="button"
-      aria-label={t('Close')}
-      onclick={() => dialog.close()}
-      disabled={busy}
-    >
-      <X size={17} />
-    </button>
+    <h2 id="habit-form-title" tabindex="-1">
+      {t(habit ? 'Edit habit' : 'New habit')}
+    </h2>
   </div>
 
   <form class="dialog-body space-y-5" onsubmit={submit} novalidate>
@@ -225,18 +362,133 @@
       <p class="control-reveal text-sm text-missed" role="alert">{t(error)}</p>
     {/if}
 
-    <div class="flex justify-end gap-2 pt-1">
+    <div class="pt-2">
       <button
-        type="button"
-        class="text-button"
-        onclick={() => dialog.close()}
+        type="submit"
+        class="primary-button min-h-12 w-full"
         disabled={busy}
       >
-        {t('Cancel')}
-      </button>
-      <button type="submit" class="primary-button" disabled={busy}>
         {t(busy ? 'Saving…' : habit ? 'Save changes' : 'Create habit')}
       </button>
     </div>
   </form>
 </dialog>
+
+<style>
+  .habit-editor-dialog {
+    opacity: 1;
+    transition: opacity var(--motion-settle);
+  }
+
+  .habit-editor-dialog.closing {
+    pointer-events: none;
+  }
+
+  .habit-editor-dialog:not(.bottom-sheet).closing {
+    opacity: 0;
+  }
+
+  .habit-editor-dialog::backdrop {
+    opacity: 1;
+    transition: opacity var(--motion-settle);
+  }
+
+  .habit-editor-dialog.closing::backdrop {
+    opacity: 0;
+  }
+
+  .habit-editor-dialog .dialog-header {
+    padding-block-start: 1.125rem;
+  }
+
+  .habit-editor-dialog h2:focus-visible {
+    outline: none;
+  }
+
+  dialog.bottom-sheet[open] {
+    display: flex;
+    position: fixed;
+    flex-direction: column;
+    inset: auto 0 var(--keyboard-inset);
+    margin: 0;
+    max-inline-size: none;
+    max-block-size: calc(
+      100dvh - var(--keyboard-inset) - env(safe-area-inset-top, 0px) - 3rem +
+        var(--sheet-lift)
+    );
+    padding-block-end: var(--sheet-lift);
+    padding-inline: env(safe-area-inset-left, 0px)
+      env(safe-area-inset-right, 0px);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    overflow: hidden;
+    translate: 0 var(--sheet-slide);
+    transition:
+      translate var(--motion-settle),
+      padding-block-end var(--motion-settle),
+      max-block-size var(--motion-settle);
+  }
+
+  dialog.bottom-sheet.dragging {
+    transition: none;
+  }
+
+  dialog.bottom-sheet.spring-back:not(.closing) {
+    transition-timing-function: cubic-bezier(0.2, 1.45, 0.45, 1);
+  }
+
+  dialog.bottom-sheet.closing {
+    translate: 0 calc(100% + var(--keyboard-inset));
+  }
+
+  @starting-style {
+    .habit-editor-dialog:not(.bottom-sheet)[open],
+    .habit-editor-dialog[open]::backdrop {
+      opacity: 0;
+    }
+
+    dialog.bottom-sheet[open] {
+      translate: 0 100%;
+    }
+  }
+
+  dialog.bottom-sheet .dialog-header {
+    flex-shrink: 0;
+    padding-block-start: 0.375rem;
+  }
+
+  dialog.bottom-sheet .dialog-body {
+    min-block-size: 0;
+    padding-block-end: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sheet-handle {
+    display: grid;
+    flex: 0 0 40px;
+    place-items: center;
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .sheet-handle::before {
+    content: '';
+    inline-size: 2rem;
+    block-size: 0.25rem;
+    border-radius: 1rem;
+    background: var(--muted);
+    transition:
+      inline-size var(--motion-feedback),
+      background-color var(--motion-feedback);
+  }
+
+  .dragging .sheet-handle {
+    cursor: grabbing;
+  }
+
+  .dragging .sheet-handle::before {
+    inline-size: 3rem;
+    background-color: var(--ink);
+  }
+</style>
