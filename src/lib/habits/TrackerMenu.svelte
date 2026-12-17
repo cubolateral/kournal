@@ -111,6 +111,10 @@
   popover="manual"
   bind:this={popover}
   ontoggle={(event) => (menuOpen = event.newState === 'open')}
+  oncancel={(event) => {
+    event.preventDefault();
+    close();
+  }}
 >
   {#if menu?.type === 'filters'}
     <label class="menu-option">

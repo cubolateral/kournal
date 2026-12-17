@@ -77,6 +77,8 @@ const portuguese: Record<string, string> = {
     '{elapsed} dias · {remaining} restantes · {percentage}%',
   'Habits shown on the calendar': 'Hábitos exibidos no calendário',
   'Close habit details': 'Fechar detalhes do hábito',
+  'Press Back again to exit Kournal.':
+    'Pressione Voltar novamente para sair do Kournal.',
   'Habit unavailable': 'Hábito indisponível',
   'Rename title': 'Renomear título',
   Search: 'Buscar',

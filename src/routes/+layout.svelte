@@ -4,6 +4,7 @@
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { asset, resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { createBackNavigation } from './back-navigation.svelte';
   import {
     decodeJournal,
     emptyJournal,
@@ -11,6 +12,11 @@
     type JournalBackup
   } from '$lib/habits/backup';
   import { setJournal } from '$lib/habits/journal';
+  import Notifications from '$lib/Notifications.svelte';
+  import {
+    createNotifications,
+    setNotifications
+  } from '$lib/notifications.svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { setSettings } from '$lib/settings';
   import {
@@ -37,6 +43,7 @@
 
   const visualMode = import.meta.env.DEV && import.meta.env.MODE === 'ui';
   const native = isTauri();
+  const android = native && /Android/i.test(navigator.userAgent);
   const desktop = native && !/Android|iPhone|iPad/i.test(navigator.userAgent);
   let habits = $state.raw<Habit[]>([]);
   let habitTitle = $state('');
@@ -50,6 +57,14 @@
   let deviceWrites = Promise.resolve();
   let error = $state('');
   let openHabitId = $state<string | null>(null);
+  const notifications = setNotifications(createNotifications());
+  const back = createBackNavigation({
+    android,
+    desktop,
+    flushWrites: () => Promise.all([journalWrites, deviceWrites]),
+    showExitPrompt: (duration) =>
+      notifications.show(t('Press Back again to exit Kournal.'), duration)
+  });
   const scrollPositions = new Map<string, { top: number; left: number }>();
 
   const locale = $derived(
@@ -157,6 +172,7 @@
   }
 
   beforeNavigate(({ from }) => {
+    back.clearExitPrompt();
     const key = homeKey(from?.route.id, from?.url);
 
     if (key === undefined) return;
@@ -191,8 +207,9 @@
   });
 
   onMount(() => {
-    // Desktop navigation uses the app controls, even if the WebView handles Back itself.
-    if (desktop) document.body.dataset.sveltekitReplacestate = 'true';
+    // The native app navigates to destinations instead of traversing WebView history.
+    if (native) document.body.dataset.sveltekitReplacestate = 'true';
+    const stopBack = back.mount();
 
     now = new Date();
     systemLanguage = navigator.language.toLowerCase().startsWith('pt')
@@ -210,7 +227,9 @@
     }
 
     return () => {
-      if (desktop) delete document.body.dataset.sveltekitReplacestate;
+      if (native) delete document.body.dataset.sveltekitReplacestate;
+      stopBack();
+      notifications.clear();
 
       window.clearInterval(timer);
     };
@@ -409,8 +428,11 @@
 
   function preventDesktopMouseAction(event: MouseEvent) {
     // Wry checks mouseup cancellation before handling the side buttons.
-    if (desktop && (event.button === 1 || event.button >= 3))
-      event.preventDefault();
+    if (!desktop || (event.button !== 1 && event.button < 3)) return;
+
+    event.preventDefault();
+    if (event.type === 'mouseup' && event.button === 3)
+      back.handleAppBack('desktop');
   }
 
   function preventDesktopLinkAction(event: MouseEvent) {
@@ -419,14 +441,6 @@
       (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
       event.target instanceof Element &&
       event.target.closest('a[href]')
-    )
-      event.preventDefault();
-  }
-
-  function preventDesktopHistoryKey(event: KeyboardEvent) {
-    if (
-      desktop &&
-      (event.key === 'BrowserBack' || event.key === 'BrowserForward')
     )
       event.preventDefault();
   }
@@ -450,7 +464,7 @@
   onmouseup={preventDesktopMouseAction}
   onauxclick={preventDesktopMouseAction}
   onclick={preventDesktopLinkAction}
-  onkeydown={preventDesktopHistoryKey}
+  onkeydown={back.handleNavigationKey}
 />
 
 <main
@@ -473,6 +487,8 @@
     {@render children()}
   {/if}
 </main>
+
+<Notifications {notifications} />
 
 {#if mounted}
   <nav
