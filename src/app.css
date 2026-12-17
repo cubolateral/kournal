@@ -80,7 +80,8 @@ body {
 .page-frame {
   flex: 1;
   min-width: 0;
-  padding-block: var(--page-block-gutter);
+  padding-block: calc(var(--page-block-gutter) + env(safe-area-inset-top, 0px))
+    var(--page-block-gutter);
 }
 
 .page-title {
