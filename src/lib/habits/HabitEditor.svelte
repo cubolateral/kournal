@@ -1,5 +1,6 @@
 <script lang="ts">
   import { browser } from '$app/environment';
+  import X from '@lucide/svelte/icons/x';
   import { getSettings } from '$lib/settings';
   import LineInput from '$lib/controls/LineInput.svelte';
   import LineSelect from '$lib/controls/LineSelect.svelte';
@@ -308,6 +309,16 @@
     <h2 id="habit-form-title" tabindex="-1">
       {t(habit ? 'Edit habit' : 'New habit')}
     </h2>
+    {#if !android}
+      <button
+        type="button"
+        class="icon-button"
+        aria-label={t('Close')}
+        onclick={() => void close()}
+      >
+        <X size={17} />
+      </button>
+    {/if}
   </div>
 
   <form class="dialog-body space-y-5" onsubmit={submit} novalidate>
