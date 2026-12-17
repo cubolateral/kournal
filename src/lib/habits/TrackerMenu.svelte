@@ -5,7 +5,9 @@
 </script>
 
 <script lang="ts">
+  import { browser } from '$app/environment';
   import DotCheckbox from '$lib/controls/DotCheckbox.svelte';
+  import Modal from '$lib/controls/Modal.svelte';
   import { getSettings } from '$lib/settings';
   import Archive from '@lucide/svelte/icons/archive';
   import ArchiveRestore from '@lucide/svelte/icons/archive-arrow-up';
@@ -16,6 +18,7 @@
   import { tick } from 'svelte';
 
   const { t } = getSettings();
+  const android = browser && /Android/i.test(navigator.userAgent);
 
   let {
     menu = $bindable(),
@@ -37,11 +40,13 @@
     canMove: (habit: Habit, direction: -1 | 1) => boolean;
     onMove: (habit: Habit, direction: -1 | 1) => Promise<void>;
     onEdit: (habit: Habit) => void;
-    onDelete: (habit: Habit) => Promise<void>;
+    onDelete: (habit: Habit) => void;
     onChange: (change: HabitChange) => Promise<boolean>;
   } = $props();
 
   let popover: HTMLDivElement;
+  let modal = $state<Modal>();
+  let rowModalOpen = $state(false);
   let menuAnchor: HTMLElement | undefined;
 
   export async function show(
@@ -54,7 +59,7 @@
       popover.matches(':popover-open') &&
       menuAnchor === anchor
     ) {
-      close();
+      closePopover();
 
       return;
     }
@@ -62,6 +67,14 @@
     menuAnchor = anchor;
     await tick();
     if (menuAnchor !== anchor || !anchor.isConnected) return;
+
+    if (selection.type === 'row' && android) {
+      closePopover(false);
+      rowModalOpen = true;
+      updateMenuOpen();
+
+      return;
+    }
 
     if (!popover.matches(':popover-open')) popover.showPopover();
     const bounds = anchor.getBoundingClientRect();
@@ -81,26 +94,45 @@
     firstOption?.focus();
   }
 
-  export function close(restoreFocus = true) {
+  export function closePopover(restoreFocus = true) {
     if (!popover?.matches(':popover-open')) return;
 
     popover.hidePopover();
     if (restoreFocus) menuAnchor?.focus({ preventScroll: true });
   }
+
+  async function runRowAction(action: () => void | Promise<unknown>) {
+    if (modal) {
+      if (!(await modal.close())) return;
+    } else {
+      closePopover();
+    }
+
+    await action();
+  }
+
+  function updateMenuOpen() {
+    menuOpen = rowModalOpen || popover.matches(':popover-open');
+  }
+
+  function closeRowModal() {
+    rowModalOpen = false;
+    updateMenuOpen();
+  }
 </script>
 
 <svelte:window
-  onresize={() => close(false)}
+  onresize={() => closePopover(false)}
   onpointerdown={(event) => {
     if (!(event.target instanceof Node) || popover?.contains(event.target))
       return;
     if (menu?.type === 'filters' && menuAnchor?.contains(event.target)) return;
-    close(false);
+    closePopover(false);
   }}
   onkeydown={(event) => {
     if (event.key === 'Escape' && popover?.matches(':popover-open')) {
       event.preventDefault();
-      close();
+      closePopover();
     }
   }}
 />
@@ -110,10 +142,10 @@
   class="popover"
   popover="manual"
   bind:this={popover}
-  ontoggle={(event) => (menuOpen = event.newState === 'open')}
+  ontoggle={updateMenuOpen}
   oncancel={(event) => {
     event.preventDefault();
-    close();
+    closePopover();
   }}
 >
   {#if menu?.type === 'filters'}
@@ -129,64 +161,74 @@
       <DotCheckbox bind:checked={sortByName} />
       {t('Sort by name')}
     </label>
-  {:else if menu?.type === 'row'}
-    {@const habit = menu.habit}
-    <button
-      type="button"
-      class="menu-option"
-      onclick={() => {
-        close();
-        onEdit(habit);
-      }}
-    >
-      <Pencil size={15} />
-      {t('Edit')}
-    </button>
-    <button
-      type="button"
-      class="menu-option"
-      onclick={() => {
-        close();
-        void onChange({
-          type: 'archive',
-          id: habit.id,
-          archived: !habit.archived
-        });
-      }}
-    >
-      {#if habit.archived}
-        <ArchiveRestore size={15} /> {t('Restore')}
-      {:else}
-        <Archive size={15} /> {t('Archive')}
-      {/if}
-    </button>
-    {#if !sortByName}
-      <button
-        type="button"
-        class="menu-option"
-        disabled={!canMove(habit, -1)}
-        onclick={() => onMove(habit, -1)}
-      >
-        <ArrowUp size={15} />
-        {t('Move up')}
-      </button>
-      <button
-        type="button"
-        class="menu-option"
-        disabled={!canMove(habit, 1)}
-        onclick={() => onMove(habit, 1)}
-      >
-        <ArrowDown size={15} />
-        {t('Move down')}
-      </button>
-    {/if}
-    <button
-      type="button"
-      class="menu-option text-missed"
-      onclick={() => onDelete(habit)}
-    >
-      <Trash2 size={15} />
-      {t('Delete')}
-    </button>
+  {:else if menu?.type === 'row' && !android}
+    {@render rowActions(menu.habit)}
   {/if}
 </div>
+
+{#if rowModalOpen && menu?.type === 'row'}
+  <Modal bind:this={modal} title={menu.habit.name} onClose={closeRowModal}>
+    <div class="habit-actions">
+      {@render rowActions(menu.habit)}
+    </div>
+  </Modal>
+{/if}
+
+{#snippet rowActions(habit: Habit)}
+  <button
+    type="button"
+    class="menu-option"
+    onclick={() => runRowAction(() => onEdit(habit))}
+  >
+    <Pencil size={15} />
+    {t('Edit')}
+  </button>
+  <button
+    type="button"
+    class="menu-option"
+    onclick={() =>
+      runRowAction(() =>
+        onChange({ type: 'archive', id: habit.id, archived: !habit.archived })
+      )}
+  >
+    {#if habit.archived}
+      <ArchiveRestore size={15} /> {t('Restore')}
+    {:else}
+      <Archive size={15} /> {t('Archive')}
+    {/if}
+  </button>
+  {#if !sortByName}
+    <button
+      type="button"
+      class="menu-option"
+      disabled={!canMove(habit, -1)}
+      onclick={() => runRowAction(() => onMove(habit, -1))}
+    >
+      <ArrowUp size={15} />
+      {t('Move up')}
+    </button>
+    <button
+      type="button"
+      class="menu-option"
+      disabled={!canMove(habit, 1)}
+      onclick={() => runRowAction(() => onMove(habit, 1))}
+    >
+      <ArrowDown size={15} />
+      {t('Move down')}
+    </button>
+  {/if}
+  <button
+    type="button"
+    class="menu-option text-missed"
+    onclick={() => runRowAction(() => onDelete(habit))}
+  >
+    <Trash2 size={15} />
+    {t('Delete')}
+  </button>
+{/snippet}
+
+<style>
+  .habit-actions :global(.menu-option) {
+    min-block-size: 3rem;
+  }
+</style>

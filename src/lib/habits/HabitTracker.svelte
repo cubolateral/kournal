@@ -5,7 +5,7 @@
   import FieldFrame from '$lib/controls/FieldFrame.svelte';
   import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
-  import X from '@lucide/svelte/icons/x';
+  import Modal from '$lib/controls/Modal.svelte';
   import { tick } from 'svelte';
   import HabitEditor from './HabitEditor.svelte';
   import HabitGrid from './HabitGrid.svelte';
@@ -63,7 +63,7 @@
   let menuOpen = $state(false);
   let trackerMenu: TrackerMenu;
   let titleInput = $state<HTMLInputElement>();
-  let confirmDelete: HTMLDialogElement;
+  let confirmDelete = $state<Modal>();
 
   $effect(() => {
     if (settings.device.rememberFilters)
@@ -167,7 +167,6 @@
 
     const other =
       visible[visible.findIndex((entry) => entry.id === habit.id) + direction];
-    trackerMenu.close();
 
     moving = true;
     await onChange({ type: 'move', id: habit.id, otherId: other.id });
@@ -192,12 +191,9 @@
     });
   }
 
-  async function askDelete(habit: Habit) {
-    trackerMenu.close();
+  function askDelete(habit: Habit) {
     deleting = habit;
     deleteError = false;
-    await tick();
-    confirmDelete.showModal();
   }
 
   async function removeHabit() {
@@ -206,7 +202,10 @@
     deleteBusy = true;
     deleteError = !(await onChange({ type: 'delete', id: deleting.id }));
     deleteBusy = false;
-    if (!deleteError) confirmDelete.close();
+    if (!deleteError) {
+      await tick();
+      await confirmDelete?.close();
+    }
   }
 </script>
 
@@ -317,7 +316,7 @@
     onReorder={reorderRows}
     onOpenMenu={(anchor, habit, point) =>
       trackerMenu.show(anchor, { type: 'row', habit }, point)}
-    onScroll={() => trackerMenu.close(false)}
+    onScroll={() => trackerMenu.closePopover(false)}
   >
     {#snippet empty()}
       <div class="empty-state">
@@ -371,57 +370,34 @@
   />
 {/if}
 
-<dialog
-  bind:this={confirmDelete}
-  aria-labelledby="delete-title"
-  onclose={() => (deleting = undefined)}
-  oncancel={(event) => {
-    if (deleteBusy) event.preventDefault();
-  }}
->
-  <div class="dialog-header">
-    <h2 id="delete-title">{t('Delete habit')}</h2>
-    <button
-      type="button"
-      class="icon-button"
-      aria-label={t('Close')}
-      onclick={() => confirmDelete.close()}
-      disabled={deleteBusy}
-    >
-      <X size={17} />
-    </button>
-  </div>
-  {#if deleting}
-    <div class="dialog-body">
+{#if deleting}
+  {@const habit = deleting}
+  <Modal
+    bind:this={confirmDelete}
+    title={t('Delete habit')}
+    busy={deleteBusy}
+    onClose={() => (deleting = undefined)}
+  >
+    {#snippet children(closing)}
       <p class="text-sm [overflow-wrap:anywhere]">
-        {t('Delete')} <strong>{deleting.name}</strong> and its daily records?
+        {t('Delete')} <strong>{habit.name}</strong> and its daily records?
       </p>
       {#if deleteError}
         <p class="mt-3 text-sm text-missed" role="alert">
           {t('Could not delete this habit. Try again.')}
         </p>
       {/if}
-      <div class="mt-5 flex flex-wrap justify-end gap-2">
-        <button
-          type="button"
-          class="text-button"
-          onclick={() => confirmDelete.close()}
-          disabled={deleteBusy}
-        >
-          {t('Cancel')}
-        </button>
-        <button
-          type="button"
-          class="primary-button"
-          onclick={removeHabit}
-          disabled={deleteBusy}
-        >
-          {t(deleteBusy ? 'Deleting…' : 'Delete habit')}
-        </button>
-      </div>
-    </div>
-  {/if}
-</dialog>
+      <button
+        type="button"
+        class="primary-button mt-5 min-h-12 w-full"
+        onclick={removeHabit}
+        disabled={deleteBusy || closing}
+      >
+        {t(deleteBusy ? 'Deleting…' : 'Delete habit')}
+      </button>
+    {/snippet}
+  </Modal>
+{/if}
 
 <style>
   .journal-actions::before {
