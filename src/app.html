@@ -24,8 +24,10 @@
         // Use the available theme when storage is invalid or blocked.
       }
 
-      root.dataset.theme =
-        appearance === 'system'
+      const androidApp = window.isTauri && /Android/i.test(navigator.userAgent);
+      root.dataset.theme = androidApp
+        ? 'dark'
+        : appearance === 'system'
           ? matchMedia('(prefers-color-scheme: dark)').matches
             ? 'dark'
             : 'light'

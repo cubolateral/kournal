@@ -66,7 +66,6 @@ const portuguese: Record<string, string> = {
   Habit: 'Hábito',
   'Main navigation': 'Navegação principal',
   'Offline preview': 'Prévia offline',
-  'Loading habits…': 'Carregando hábitos…',
   'Set your date of birth': 'Configure sua data de nascimento',
   'Choose a birth date': 'Escolha sua data de nascimento',
   'Born {date}': 'Nascimento em {date}',

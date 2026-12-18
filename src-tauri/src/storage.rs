@@ -1,16 +1,18 @@
 use std::{
     fs,
     io::{ErrorKind, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use tauri::{AppHandle, Manager};
 
-fn read_file(path: &Path) -> Result<Option<String>, String> {
-    match fs::read_to_string(path) {
+async fn read_file(path: PathBuf) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || match fs::read_to_string(path) {
         Ok(contents) => Ok(Some(contents)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
-    }
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 fn write_file(path: &Path, contents: &[u8]) -> Result<(), String> {
@@ -30,13 +32,13 @@ fn write_file(path: &Path, contents: &[u8]) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn load_journal(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn load_journal(app: AppHandle) -> Result<Option<String>, String> {
     let directory = app
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?;
 
-    read_file(&directory.join("journal.json"))
+    read_file(directory.join("journal.json")).await
 }
 
 #[tauri::command]
@@ -59,13 +61,13 @@ pub fn save_journal(app: AppHandle, contents: &str, importing: bool) -> Result<(
 }
 
 #[tauri::command]
-pub fn load_device_preferences(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn load_device_preferences(app: AppHandle) -> Result<Option<String>, String> {
     let directory = app
         .path()
         .app_config_dir()
         .map_err(|error| error.to_string())?;
 
-    read_file(&directory.join("settings.json"))
+    read_file(directory.join("settings.json")).await
 }
 
 #[tauri::command]

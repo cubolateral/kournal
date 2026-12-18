@@ -8,6 +8,7 @@
     "dev:ui": "vite dev --mode ui",
     "dev:ui:tauri": "tauri dev --config src-tauri/tauri.ui.conf.json",
     "tauri": "tauri",
+    "prepare:android": "node src-tauri/android/prepare.mjs && npm run icons:android",
     "icons:android": "tauri icon src-tauri/icons/android.json --output src-tauri/gen",
     "build": "vite build",
     "format": "prettier --write \"src/**/*\" \"tests/**/*\" \"src-tauri/{tauri*.conf.json,capabilities/*.json,icons/*.json}\" \"*.{js,json,md,ts}\" \".prettierrc.json\"",

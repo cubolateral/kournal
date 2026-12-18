@@ -52,6 +52,8 @@
   let journalPreferences = $state(journalDefaults);
   let systemLanguage = $state<'pt-BR' | 'en'>('en');
   let windowRequested = false;
+  let androidStartupRequested = false;
+  let desktopRevealed = $state(false);
   let habitsStatus = $state<LoadStatus>('loading');
   let journalWrites = Promise.resolve();
   let deviceWrites = Promise.resolve();
@@ -71,6 +73,14 @@
     device.language === 'system' ? systemLanguage : device.language
   );
   const systemDark = new MediaQuery('prefers-color-scheme: dark');
+  const appearance = $derived(device.appearance);
+  const theme = $derived(
+    appearance === 'system'
+      ? systemDark.current
+        ? 'dark'
+        : 'light'
+      : appearance
+  );
   const reducedMotion = $derived(device.reduceMotion);
   const today = $derived(
     now ? journalDay(now, journalPreferences.startOfDay) : ''
@@ -90,6 +100,7 @@
       : resolve('/')
   );
   const startupReady = $derived(mounted && habitsStatus !== 'loading');
+  const startupVisible = $derived(!desktop || desktopRevealed);
 
   $effect(() => {
     if (!mounted) return;
@@ -97,13 +108,22 @@
     const root = document.documentElement;
 
     root.lang = locale;
-    root.dataset.theme =
-      device.appearance === 'system'
-        ? systemDark.current
-          ? 'dark'
-          : 'light'
-        : device.appearance;
+    root.dataset.theme = android && !startupReady ? 'dark' : theme;
     root.dataset.motion = reducedMotion ? 'reduce' : 'full';
+  });
+
+  $effect(() => {
+    if (!android || !startupReady || androidStartupRequested) return;
+
+    androidStartupRequested = true;
+    void Promise.allSettled([
+      document.fonts.load('400 1em Hack'),
+      document.fonts.load('700 1em Hack')
+    ]).then(() =>
+      invoke('android_startup_content_ready', {
+        animate: !reducedMotion
+      }).catch(console.error)
+    );
   });
 
   $effect(() => {
@@ -128,14 +148,18 @@
       })
         .catch(console.error)
         .finally(() => {
-          if (!wasHidden) return;
+          if (!wasHidden) {
+            desktopRevealed = true;
+            return;
+          }
 
           // The compositor can resize the viewport when the window is mapped.
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
-              requestAnimationFrame(() =>
-                body.style.removeProperty('visibility')
-              );
+              requestAnimationFrame(() => {
+                body.style.removeProperty('visibility');
+                desktopRevealed = true;
+              });
             });
           });
         });
@@ -467,32 +491,31 @@
   onkeydown={back.handleNavigationKey}
 />
 
-<main
-  class="shell page-frame"
-  class:with-navigation={mounted}
-  class:timeline-frame={onTimeline}
->
-  {#if error}
-    <p
-      class="mb-4 rounded-(--ui-radius) border border-line bg-panel px-4 py-3 text-sm text-missed"
-      role="alert"
-    >
-      {t(error)}
-    </p>
-  {/if}
+{#if startupReady}
+  <main
+    class="shell page-frame with-navigation startup-content"
+    class:startup-visible={startupVisible}
+    class:timeline-frame={onTimeline}
+  >
+    {#if error}
+      <p
+        class="mb-4 rounded-(--ui-radius) border border-line bg-panel px-4 py-3 text-sm text-missed"
+        role="alert"
+      >
+        {t(error)}
+      </p>
+    {/if}
 
-  {#if habitsStatus === 'loading'}
-    <p class="text-sm text-muted" role="status">{t('Loading habits…')}</p>
-  {:else if habitsStatus === 'ready' || onSettings}
-    {@render children()}
-  {/if}
-</main>
+    {#if habitsStatus === 'ready' || onSettings}
+      {@render children()}
+    {/if}
+  </main>
 
-<Notifications {notifications} />
+  <Notifications {notifications} />
 
-{#if mounted}
   <nav
-    class="bottom-navigation fixed inset-x-0 bottom-0 z-10 flex justify-center bg-page pb-[env(safe-area-inset-bottom)]"
+    class="bottom-navigation startup-content fixed inset-x-0 bottom-0 z-10 flex justify-center bg-page pb-[env(safe-area-inset-bottom)]"
+    class:startup-visible={startupVisible}
     aria-label={t('Main navigation')}
   >
     <a
@@ -535,6 +558,21 @@
 {/if}
 
 <style>
+  .startup-content:not(.startup-visible) {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  .startup-visible {
+    animation: startup-fade var(--motion-settle);
+  }
+
+  @keyframes startup-fade {
+    from {
+      opacity: 0;
+    }
+  }
+
   .bottom-navigation::before {
     content: '';
     position: absolute;

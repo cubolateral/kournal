@@ -113,7 +113,9 @@ npm run tauri android build -- --debug --target aarch64 --apk
 
 This builds a debug-signed APK for an ARM64 phone without a connected device. The output is usually `src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk`. For a release APK, [configure signing](https://v2.tauri.app/distribute/sign/android/) and build without `--debug`.
 
-The Android development and build commands generate launcher icons from [the icon manifest](src-tauri/icons/android.json). The padded foreground keeps the logo within the visible area of adaptive launcher masks. Run `npm run icons:android` after `android init` if you open the generated project directly in Android Studio. Keep the generated launcher resources under `src-tauri/gen/android/`.
+The Android development and build commands run `npm run prepare:android`. This applies the [launch theme](src-tauri/android/res/values/themes.xml) and [startup activity](src-tauri/android/MainActivity.kt), and generates launcher icons from [the icon manifest](src-tauri/icons/android.json). The system splash screen has a black background in both appearances. On Android 12 and later, it fades out over the first ready WebView frame while the interface is free to draw underneath. The padded icon foreground keeps the logo within the visible area of adaptive launcher masks. Run the same command after `android init` if you open the generated project directly in Android Studio.
+
+After editing the startup activity or launch theme, restart the Android development command to rebuild and reinstall the APK. Reloading the WebView only updates the frontend.
 
 ### Common setup errors
 

@@ -30,6 +30,29 @@ fn show_main_window(
     Ok(())
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+fn android_startup_content_ready(window: WebviewWindow, animate: bool) -> Result<(), String> {
+    window
+        .with_webview(move |webview| {
+            webview.jni_handle().exec(move |env, activity, view| {
+                if let Err(error) = env.call_method(
+                    activity,
+                    "startupContentReady",
+                    "(Landroid/webkit/WebView;Z)V",
+                    &[
+                        jni::objects::JValue::Object(view),
+                        jni::objects::JValue::Bool(u8::from(animate)),
+                    ],
+                ) {
+                    let _ = env.exception_clear();
+                    eprintln!("Could not dismiss the Android splash: {error}");
+                }
+            });
+        })
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn open_about(app: tauri::AppHandle, path: &str) -> Result<(), &'static str> {
     let url = match path {
@@ -96,7 +119,9 @@ pub fn run() {
             storage::load_device_preferences,
             storage::save_device_preferences,
             open_about,
-            show_main_window
+            show_main_window,
+            #[cfg(target_os = "android")]
+            android_startup_content_ready
         ])
         .run(tauri::generate_context!())
         .expect("Could not run Kournal");

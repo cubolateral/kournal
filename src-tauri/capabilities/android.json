@@ -6,6 +6,7 @@
   "permissions": [
     "core:app:allow-register-listener",
     "core:app:allow-remove-listener",
-    "core:app:allow-exit"
+    "core:app:allow-exit",
+    "allow-android-startup-content-ready"
   ]
 }

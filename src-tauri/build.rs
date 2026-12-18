@@ -7,6 +7,7 @@ fn main() {
             "save_device_preferences",
             "open_about",
             "show_main_window",
+            "android_startup_content_ready",
         ]),
     ))
     .expect("Could not build Tauri app");
