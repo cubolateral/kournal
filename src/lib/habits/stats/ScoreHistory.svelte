@@ -180,7 +180,7 @@
     </p>
     <div class="my-5 flex items-stretch gap-3">
       <div
-        class="flex flex-col justify-between py-[2px] text-right text-xs leading-3 text-muted"
+        class="flex flex-col justify-between py-0.5 text-right text-xs leading-3 text-muted"
       >
         {#each [100, 75, 50, 25, 0] as level (level)}
           <span>{level}%</span>
